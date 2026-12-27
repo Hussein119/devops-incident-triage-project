@@ -1,0 +1,43 @@
+{
+  "seed": 27,
+  "people": [
+    {
+      "name": "Mona Hassan",
+      "email": "mona@example.com",
+      "phone": "010 1234 5678",
+      "national_id": "29001011234567",
+      "card_number": "4111111111111111"
+    },
+    {
+      "name": "Omar Adel",
+      "email": "omar@example.com",
+      "phone": "011 2345 6789",
+      "national_id": "30102021234567",
+      "card_number": "5555555555554444"
+    },
+    {
+      "name": "Nour Samir",
+      "email": "nour@example.com",
+      "phone": "012 3456 7890",
+      "national_id": "29503031234567",
+      "card_number": "4000000000000002"
+    }
+  ],
+  "errors": [
+    {"service": "payments", "error_type": "ProviderTimeout", "kind": "exception", "count": 4, "status": 504, "message": "provider timeout after 10s", "path": "/pay", "stack": true},
+    {"service": "payments", "error_type": "CardDeclined", "kind": "business", "count": 3, "status": 402, "message": "card declined by issuer", "path": "/pay", "stack": false},
+    {"service": "payments", "error_type": "InsufficientFunds", "kind": "business", "count": 1, "status": 402, "message": "insufficient funds", "path": "/pay", "stack": false},
+    {"service": "payments", "error_type": "DuplicatePayment", "kind": "business", "count": 1, "status": 409, "message": "duplicate payment for the same order", "path": "/pay", "stack": false},
+    {"service": "api", "error_type": "ConnectionPoolExhausted", "kind": "exception", "count": 3, "status": 503, "message": "connection pool exhausted (50/50)", "path": "/orders", "stack": true},
+    {"service": "api", "error_type": "KeyError", "kind": "exception", "count": 1, "status": 500, "message": "KeyError: 'user_id'", "path": "/orders", "stack": true},
+    {"service": "api", "error_type": "InvalidAmount", "kind": "business", "count": 1, "status": 400, "message": "amount must be positive", "path": "/orders", "stack": false},
+    {"service": "api", "error_type": "OrderNotPayable", "kind": "business", "count": 1, "status": 409, "message": "order is not payable", "path": "/orders", "stack": false},
+    {"service": "worker", "error_type": "NoSpaceLeft", "kind": "exception", "count": 2, "status": 500, "message": "no space left on device", "path": "/jobs", "stack": true}
+  ],
+  "other": [
+    {"service": "payments", "level": "INFO", "message": "retry scheduled"},
+    {"service": "api", "level": "WARN", "message": "slow query 2.1s orders_by_user"},
+    {"service": "api", "level": "INFO", "message": "request served 1.3s"},
+    {"service": "worker", "level": "WARN", "message": "job 881 failed"}
+  ]
+}

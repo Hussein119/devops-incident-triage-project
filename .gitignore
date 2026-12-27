@@ -1,0 +1,13 @@
+.env
+.venv/
+__pycache__/
+*.pyc
+.pytest_cache/
+chroma_db/
+checkpoints.db*
+incidents.db*
+.evals_state.json
+.langgraph_api/
+
+!data/
+data/logs/

@@ -1,0 +1,35 @@
+{
+  "api": {
+    "env": "prod",
+    "replicas": 3,
+    "p95_ms": 1240,
+    "error_rate": 0.004,
+    "logs": [
+      "WARN connection pool exhausted (50/50)",
+      "WARN slow query 2.1s orders_by_user",
+      "INFO request served 1.3s"
+    ]
+  },
+  "payments": {
+    "env": "prod",
+    "replicas": 2,
+    "p95_ms": 420,
+    "error_rate": 0.061,
+    "logs": [
+      "ERROR provider timeout after 10s",
+      "ERROR provider timeout after 10s",
+      "INFO retry scheduled"
+    ]
+  },
+  "worker": {
+    "env": "staging",
+    "replicas": 1,
+    "p95_ms": 0,
+    "error_rate": 0.0,
+    "disk_used_pct": 94,
+    "logs": [
+      "ERROR no space left on device",
+      "WARN job 881 failed"
+    ]
+  }
+}

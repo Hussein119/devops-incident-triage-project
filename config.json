@@ -1,0 +1,24 @@
+{
+  "models": {
+    "openrouter": {"model": "anthropic/claude-haiku-4.5", "timeout_seconds": 60, "max_tokens": 4096},
+    "ollama": {"model": "gpt-oss-lite:latest", "timeout_seconds": 180, "port": 11434},
+    "embedding": "ollama:nomic-embed-text",
+    "min_relevance": 0.3
+  },
+  "limits": {
+    "main": {"model_calls": 15, "tool_calls": 25},
+    "runbook_expert": {"model_calls": 8, "tool_calls": 16},
+    "max_log_lines": 50
+  },
+  "priority": {"disk_used_pct_high": 90, "business_repeat_mid": 3},
+  "paths": {
+    "logs": "data/logs",
+    "services": "data/services.json",
+    "policies": "data/policies",
+    "incidents_db": "incidents.db",
+    "checkpoints_db": "checkpoints.db"
+  },
+  "github": {"mcp_url": "https://api.githubcopilot.com/mcp/", "timeout_seconds": 20, "dry_run": true},
+  "langsmith": {"tracing": true, "project": "agent-workshop", "dataset": "track-3-incident-triage"},
+  "server": {"host": "127.0.0.1", "port": 8000}
+}

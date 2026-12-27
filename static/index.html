@@ -1,0 +1,263 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <title>Incident triage</title>
+  <style>
+    body { font-family: sans-serif; margin: 1.5rem; max-width: 960px; }
+    header, form, section { margin-bottom: 1rem; }
+    .row { display: flex; gap: 0.5rem; align-items: center; }
+    input { flex: 1; padding: 0.4rem; }
+    button { padding: 0.4rem 0.7rem; }
+    table { border-collapse: collapse; width: 100%; }
+    td, th { border-bottom: 1px solid #ccc; text-align: left; padding: 0.3rem; vertical-align: top; }
+    .muted { color: #555; }
+    pre { white-space: pre-wrap; margin: 0.3rem 0; }
+  </style>
+</head>
+<body>
+  <header class="row">
+    <strong>Incident triage</strong>
+    <span id="status">Status: Idle</span>
+    <span id="provider" class="muted"></span>
+  </header>
+
+  <form id="ask" class="row">
+    <button type="button" id="triage">Run triage</button>
+    <input id="message" placeholder="Ask the agent..." autocomplete="off">
+    <button type="submit">Send</button>
+  </form>
+
+  <section>
+    <h2>Needs your approval</h2>
+    <div id="approvals" class="muted">Nothing is waiting.</div>
+  </section>
+
+  <section>
+    <h2>Activity</h2>
+    <div id="activity"></div>
+  </section>
+
+  <section>
+    <h2>GitHub issues</h2>
+    <div id="issues" class="muted">None yet.</div>
+  </section>
+
+  <section>
+    <h2>Incidents</h2>
+    <table>
+      <thead><tr><th>Priority</th><th>Service</th><th>Error</th><th>Correlation ID</th><th>Solution</th></tr></thead>
+      <tbody id="incidents"></tbody>
+    </table>
+  </section>
+
+  <script>
+    const statusEl = document.getElementById("status");
+    const providerEl = document.getElementById("provider");
+    const activityEl = document.getElementById("activity");
+    const approvalsEl = document.getElementById("approvals");
+    const issuesEl = document.getElementById("issues");
+    const incidentsEl = document.getElementById("incidents");
+    const messageEl = document.getElementById("message");
+    const sendBtn = document.querySelector("#ask button[type=submit]");
+    const triageBtn = document.getElementById("triage");
+    let threadId = null;
+    let busy = false;
+
+    function setBusy(value) {
+      busy = value;
+      sendBtn.disabled = value;
+      triageBtn.disabled = value;
+    }
+
+    function setStatus(text) {
+      statusEl.textContent = "Status: " + text;
+    }
+
+    function addLine(text) {
+      const line = document.createElement("div");
+      line.textContent = text;
+      activityEl.appendChild(line);
+      return line;
+    }
+
+    function safeLink(url) {
+      return typeof url === "string" && url.startsWith("https://github.com/");
+    }
+
+    async function refresh() {
+      const [incidents, issues] = await Promise.all([
+        fetch("/incidents").then(r => r.json()),
+        fetch("/github-issues").then(r => r.json()),
+      ]);
+      incidentsEl.replaceChildren();
+      for (const row of incidents) {
+        const tr = document.createElement("tr");
+        for (const value of [row.priority, row.service, row.error_type, row.correlation_id, row.solution]) {
+          const td = document.createElement("td");
+          td.textContent = value || "";
+          tr.appendChild(td);
+        }
+        tr.addEventListener("click", () => {
+          const open = tr.nextSibling && tr.nextSibling.dataset && tr.nextSibling.dataset.detail;
+          if (open) {
+            tr.nextSibling.remove();
+            return;
+          }
+          const detail = document.createElement("tr");
+          detail.dataset.detail = "1";
+          const td = document.createElement("td");
+          td.colSpan = 5;
+          const pre = document.createElement("pre");
+          pre.textContent = "Request: " + row.request_json + "\nResponse: " + row.response_json;
+          td.appendChild(pre);
+          detail.appendChild(td);
+          tr.after(detail);
+        });
+        incidentsEl.appendChild(tr);
+      }
+      issuesEl.replaceChildren();
+      if (!issues.issues.length) {
+        issuesEl.textContent = issues.dry_run ? "Dry-run is on. No issues sent yet." : "None yet.";
+      }
+      for (const issue of issues.issues) {
+        const line = document.createElement("div");
+        const label = document.createElement("span");
+        label.textContent = issue.service + " " + issue.error_type + " ";
+        line.appendChild(label);
+        if (safeLink(issue.issue_url)) {
+          const a = document.createElement("a");
+          a.href = issue.issue_url;
+          a.textContent = issue.issue_url;
+          a.target = "_blank";
+          a.rel = "noopener";
+          line.appendChild(a);
+        }
+        issuesEl.appendChild(line);
+      }
+    }
+
+    function showApprovals(payload) {
+      const actions = (payload && payload.action_requests) || [];
+      approvalsEl.replaceChildren();
+      if (!actions.length) {
+        approvalsEl.textContent = "Nothing is waiting.";
+        return;
+      }
+      actions.forEach((action, index) => {
+        const row = document.createElement("div");
+        row.className = "row";
+        const label = document.createElement("span");
+        label.textContent = action.name + " " + JSON.stringify(action.args || {});
+        const approve = document.createElement("button");
+        approve.textContent = "Approve";
+        const reject = document.createElement("button");
+        reject.textContent = "Reject";
+        approve.onclick = () => decide(index, "approve", actions.length);
+        reject.onclick = () => decide(index, "reject", actions.length);
+        row.append(label, approve, reject);
+        approvalsEl.appendChild(row);
+      });
+    }
+
+    async function readStream(response) {
+      const reader = response.body.getReader();
+      const decoder = new TextDecoder();
+      let buffer = "";
+      let eventName = "message";
+      while (true) {
+        const {value, done} = await reader.read();
+        if (done) break;
+        buffer += decoder.decode(value, {stream: true});
+        const parts = buffer.split("\n");
+        buffer = parts.pop();
+        for (const line of parts) {
+          if (line.startsWith("event:")) eventName = line.slice(6).trim();
+          else if (line.startsWith("data:")) {
+            const data = JSON.parse(line.slice(5).trim());
+            handleEvent(eventName, data);
+            eventName = "message";
+          }
+        }
+      }
+    }
+
+    function handleEvent(name, data) {
+      if (name === "thread") {
+        threadId = data.thread_id;
+        if (data.provider) providerEl.textContent = "Provider: " + data.provider;
+      } else if (name === "tool_requested") {
+        addLine("requested  " + data.name + "  " + JSON.stringify(data.args || {}));
+      } else if (name === "tool_finished") {
+        addLine((data.ok ? "done     " : "failed   ") + data.name);
+      } else if (name === "approval") {
+        setStatus("Waiting for approval");
+        showApprovals(data);
+        addLine("waiting  approval");
+      } else if (name === "answer") {
+        if (data.provider) providerEl.textContent = "Provider: " + data.provider;
+        addLine("Agent: " + data.text);
+      } else if (name === "error") {
+        setStatus("Failed");
+        addLine("Error: " + data);
+      }
+    }
+
+    async function send(message) {
+      if (busy) return;
+      setBusy(true);
+      setStatus("Running");
+      activityEl.replaceChildren();
+      showApprovals(null);
+      try {
+        const response = await fetch("/chat/stream", {
+          method: "POST",
+          headers: {"Content-Type": "application/json"},
+          body: JSON.stringify({message, thread_id: threadId}),
+        });
+        if (!response.ok) {
+          const err = await response.json();
+          setStatus("Failed");
+          addLine("Error: " + (err.detail || response.status));
+          return;
+        }
+        await readStream(response);
+        if (statusEl.textContent.indexOf("Waiting") === -1 && statusEl.textContent.indexOf("Failed") === -1) {
+          setStatus("Idle");
+        }
+        await refresh();
+      } finally {
+        if (statusEl.textContent.indexOf("Waiting") === -1) setBusy(false);
+      }
+    }
+
+    async function decide(index, decision, count) {
+      const decisions = Array.from({length: count}, (_, i) => ({
+        decision: i === index ? decision : "reject",
+      }));
+      setBusy(true);
+      setStatus("Running");
+      const response = await fetch("/threads/" + threadId + "/approval/stream", {
+        method: "POST",
+        headers: {"Content-Type": "application/json"},
+        body: JSON.stringify({decisions}),
+      });
+      await readStream(response);
+      showApprovals(null);
+      if (statusEl.textContent.indexOf("Waiting") === -1) setStatus("Idle");
+      setBusy(false);
+      await refresh();
+    }
+
+    document.getElementById("ask").addEventListener("submit", (event) => {
+      event.preventDefault();
+      const message = messageEl.value.trim();
+      if (message) send(message);
+    });
+    triageBtn.addEventListener("click", () => {
+      send("Triage api, payments and worker. Save every error and open GitHub issues for the high errors.");
+    });
+    refresh();
+  </script>
+</body>
+</html>
