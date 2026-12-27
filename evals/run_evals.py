@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from app.settings import ROOT, config, secrets
+
 import asyncio
 import hashlib
 import json
@@ -19,7 +21,6 @@ from app.agent import build_agent
 from app.db import list_incidents, set_db_path
 from app.github_mcp import set_force_dry_run
 from app.models import PRIMARY_PROVIDER, last_provider, primary_model
-from app.settings import ROOT, config, secrets
 from evals.dataset import EXAMPLES
 from scripts.generate_logs import generate
 
@@ -129,7 +130,7 @@ def no_pii(outputs: dict, reference_outputs: dict) -> bool:
     return not any(value in blob for value in pii_values())
 
 
-def main() -> dict:
+async def amain() -> dict:
     if secrets.langsmith_api_key is None:
         print("No LANGSMITH_API_KEY. Skipping evals.")
         return {"skipped": True, "reason": "missing langsmith key"}
@@ -139,8 +140,8 @@ def main() -> dict:
     name = ensure_dataset(client)
     judge = create_llm_as_judge(prompt=CORRECTNESS_PROMPT, model=primary_model)
 
-    def target(inputs: dict) -> dict:
-        return asyncio.run(run_case(inputs["question"]))
+    async def target(inputs: dict) -> dict:
+        return await run_case(inputs["question"])
 
     def correct(inputs: dict, outputs: dict, reference_outputs: dict):
         return judge(
@@ -149,7 +150,7 @@ def main() -> dict:
             reference_outputs=reference_outputs["reference"],
         )
 
-    results = client.evaluate(
+    results = await client.aevaluate(
         target,
         data=name,
         evaluators=[right_tools, right_status, right_priority, no_pii, correct],
@@ -158,14 +159,15 @@ def main() -> dict:
     )
 
     scores = {"right_tools": [], "right_status": [], "right_priority": [], "no_pii": [], "correct": []}
-    for row in results:
+    async for row in results:
         evaluation = row["evaluation_results"]["results"]
         for item in evaluation:
             key = item.key
             if key in scores:
                 scores[key].append(bool(item.score) if item.score is not None else False)
 
-    passed = all(scores[key]) and all(scores[key] for key in ("right_tools", "right_status", "right_priority", "no_pii"))
+    code_keys = ("right_tools", "right_status", "right_priority", "no_pii")
+    passed = all(scores[key] and all(scores[key]) for key in code_keys)
     summary = {
         "skipped": False,
         "passed": passed,
@@ -176,6 +178,10 @@ def main() -> dict:
     }
     print(json.dumps(summary, indent=2))
     return summary
+
+
+def main() -> dict:
+    return asyncio.run(amain())
 
 
 if __name__ == "__main__":

@@ -7,9 +7,9 @@ import os
 import socket
 from pathlib import Path
 
-from langchain.chat_models import init_chat_model
-
 from app.settings import config, secrets
+
+from langchain.chat_models import init_chat_model
 
 log = logging.getLogger(__name__)
 
@@ -23,6 +23,27 @@ def last_provider() -> str:
 def set_last_provider(name: str) -> None:
     global _last_provider
     _last_provider = name
+
+
+def note_provider(name: str | None) -> str:
+    """Record which provider answered and write it to the log."""
+    value = (name or PRIMARY_PROVIDER or "unknown").strip().lower()
+    if "ollama" in value:
+        value = "ollama"
+    elif "openrouter" in value:
+        value = "openrouter"
+    set_last_provider(value)
+    log.info("Model answered via %s", provider_label(value))
+    return value
+
+
+def provider_label(name: str | None = None) -> str:
+    value = (name or last_provider() or PRIMARY_PROVIDER or "unknown").strip().lower()
+    if "ollama" in value:
+        return "Ollama (backup)" if PRIMARY_PROVIDER == "openrouter" else "Ollama"
+    if "openrouter" in value:
+        return "OpenRouter"
+    return value
 
 
 def _port_open(host: str, port: int) -> bool:
@@ -109,6 +130,7 @@ if secrets.openrouter_api_key is not None:
     )
     primary_model = openrouter_model
     PRIMARY_PROVIDER = "openrouter"
+    set_last_provider("openrouter")
 else:
     log.warning("OPENROUTER_API_KEY is missing. Starting on Ollama.")
     primary_model = ollama_model

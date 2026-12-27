@@ -116,7 +116,7 @@ def load_config(path: Path = CONFIG_PATH) -> AppConfig:
 
 def load_secrets() -> Secrets:
     repo = os.getenv("GITHUB_REPO_URL", "").strip() or None
-    if repo and not REPO_URL.match(repo):
+    if not repo or not REPO_URL.match(repo):
         raise SystemExit("GITHUB_REPO_URL must be a https://github.com/owner/repo link")
     return Secrets(
         openrouter_api_key=_secret("OPENROUTER_API_KEY"),

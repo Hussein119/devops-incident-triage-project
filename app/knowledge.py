@@ -1,11 +1,11 @@
 from functools import lru_cache
 
+from app.settings import config, resolve
+from app.models import OLLAMA_BASE_URL  # noqa: F401  # sets OLLAMA_HOST before embeddings
+
 from langchain.embeddings import init_embeddings
 from langchain_chroma import Chroma
 from langchain_text_splitters import MarkdownHeaderTextSplitter
-
-from app.models import OLLAMA_BASE_URL  # noqa: F401  # sets OLLAMA_HOST before embeddings
-from app.settings import config, resolve
 
 POLICY_DIR = resolve(config.paths.policies)
 CHROMA_DIR = resolve("chroma_db")

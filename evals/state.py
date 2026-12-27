@@ -7,8 +7,8 @@ import json
 from datetime import datetime, timezone
 from pathlib import Path
 
-from app.models import PRIMARY_PROVIDER
 from app.settings import ROOT, secrets
+from app.models import PRIMARY_PROVIDER
 
 STATE_PATH = ROOT / ".evals_state.json"
 

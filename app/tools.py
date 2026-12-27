@@ -68,7 +68,8 @@ def find_errors(service: str) -> str:
 
 @tool
 def search_policies(query: str) -> str:
-    """Search the incident runbooks. Returns matching sections with their file name."""
+    """Search the incident runbooks: API latency, payment errors, disk full and business errors.
+    Returns matching sections with their file name."""
     from app.knowledge import get_store
 
     hits = get_store().similarity_search_with_relevance_scores(query, k=3)
@@ -87,7 +88,8 @@ def search_policies(query: str) -> str:
 
 @tool
 def save_incidents(findings: list[Finding]) -> str:
-    """Save one finding per service and error type. Code fills correlation ID, request and response from the logs."""
+    """Save one finding per service and error type. Code fills correlation ID, request and response from the logs.
+    Returns the rows saved and any errors still unsaved."""
     payload = [item.model_dump() if isinstance(item, Finding) else dict(item) for item in findings]
     return json.dumps(db.save_findings(payload), ensure_ascii=False)
 

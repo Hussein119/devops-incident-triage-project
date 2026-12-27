@@ -7,7 +7,7 @@ import sqlite3
 from datetime import datetime, timezone
 from pathlib import Path
 
-from app.logs import events_for, redact, redact_text
+from app.logs import classify, events_for, group_errors, known_services, redact, redact_text, valid_error_types
 from app.settings import config, resolve
 
 _db_path: Path | None = None
@@ -81,13 +81,27 @@ def save_findings(findings: list[dict]) -> dict:
             try:
                 events = events_for(service, error_type)
             except FileNotFoundError:
-                unsaved.append({"service": service, "error_type": error_type, "error": f"unknown service {service}"})
+                known = ", ".join(known_services()) or "none"
+                unsaved.append(
+                    {
+                        "service": service,
+                        "error_type": error_type,
+                        "error": f"unknown service {service}. Valid services: {known}",
+                    }
+                )
                 continue
             if not events:
-                unsaved.append({"service": service, "error_type": error_type, "error": "no matching log events"})
+                valid = ", ".join(valid_error_types(service)) or "none"
+                unsaved.append(
+                    {
+                        "service": service,
+                        "error_type": error_type,
+                        "error": f"unknown error_type {error_type}. Valid error types: {valid}",
+                    }
+                )
                 continue
             for event in events:
-                kind = "exception" if event.get("stack") or ((event.get("response") or {}).get("status") or 0) >= 500 else "business"
+                kind = classify(event) or "business"
                 conn.execute(
                     """
                     INSERT INTO incidents (
@@ -130,7 +144,17 @@ def save_findings(findings: list[dict]) -> dict:
                     }
                 )
         conn.commit()
-    return {"saved": len(saved), "rows": saved, "unsaved": unsaved}
+    still_unsaved = []
+    for service in known_services():
+        try:
+            groups = group_errors(service)
+        except FileNotFoundError:
+            continue
+        for group in groups:
+            error_type = group.get("error_type")
+            if error_type and not incidents_for(service, error_type):
+                still_unsaved.append({"service": service, "error_type": error_type})
+    return {"saved": len(saved), "rows": saved, "unsaved": unsaved, "still_unsaved": still_unsaved}
 
 
 def list_incidents(priority: str | None = None, service: str | None = None) -> list[dict]:

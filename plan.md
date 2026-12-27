@@ -2,7 +2,7 @@
 
 A script writes service logs that contain fake sensitive data. An agent reads the log files, finds the exception and business errors, and suggests a solution and a priority (`high`, `mid`, `low`) for each. Every error is stored in a database with its correlation ID, request and response. The agent also opens a GitHub issue for each `high` priority error type.
 
-**Status:** plan confirmed, implementation not started.
+**Status:** Phase 1 implemented.
 
 | Phase | Scope |
 | --- | --- |

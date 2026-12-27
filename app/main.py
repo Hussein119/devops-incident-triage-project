@@ -1,3 +1,5 @@
+from app.settings import config, resolve
+
 import json
 from contextlib import asynccontextmanager
 from uuid import uuid4
@@ -10,11 +12,10 @@ from langgraph.types import Command
 
 from app.agent import build_agent
 from app.db import get_incident, list_incidents, list_issues
-from app.github_mcp import dry_run_enabled
+from app.github_mcp import dry_run_enabled, dry_run_previews
 from app.logs import contains_national_id, redact, redact_text
-from app.models import PRIMARY_PROVIDER, last_provider
+from app.models import PRIMARY_PROVIDER, last_provider, provider_label
 from app.schemas import ApprovalRequest, ChatRequest, ChatResponse
-from app.settings import config, resolve
 
 BLOCKED = "Please don't send national ID numbers in chat."
 
@@ -57,15 +58,16 @@ def provider_from(result: dict) -> str:
 
 
 def to_response(result: dict, thread_id: str) -> ChatResponse:
+    provider = provider_from(result)
     if "__interrupt__" in result:
         return ChatResponse(
             thread_id=thread_id,
             status="pending_approval",
             approval=result["__interrupt__"][0].value,
-            provider=provider_from(result),
+            provider=provider_label(provider),
         )
     answer = redact_text(message_text(result["messages"][-1].content))
-    return ChatResponse(thread_id=thread_id, answer=answer, provider=provider_from(result))
+    return ChatResponse(thread_id=thread_id, answer=answer, provider=provider_label(provider))
 
 
 def reject_if_waiting_message(message: str) -> None:
@@ -87,13 +89,20 @@ def unpack_stream(item):
     if isinstance(item, tuple) and len(item) == 3:
         return item[1], item[2]
     if isinstance(item, tuple) and len(item) == 2:
-        return item
+        first, second = item
+        if isinstance(first, (tuple, list)) and isinstance(second, tuple) and len(second) == 2:
+            return second
+        return first, second
     return None, item
 
 
 @app.get("/health")
 async def health():
-    return {"status": "ok", "provider": PRIMARY_PROVIDER, "dry_run": dry_run_enabled()}
+    return {
+        "status": "ok",
+        "provider": provider_label(PRIMARY_PROVIDER),
+        "dry_run": dry_run_enabled(),
+    }
 
 
 @app.post("/chat", response_model=ChatResponse)
@@ -132,7 +141,8 @@ async def chat_stream(req: ChatRequest):
     await reject_if_busy(thread_id)
 
     async def events():
-        yield sse("thread", {"thread_id": thread_id, "provider": PRIMARY_PROVIDER})
+        paused = False
+        yield sse("thread", {"thread_id": thread_id, "provider": provider_label(PRIMARY_PROVIDER)})
         inputs = {"messages": [{"role": "user", "content": req.message}]}
         try:
             async for item in app.state.agent.astream(
@@ -143,12 +153,14 @@ async def chat_stream(req: ChatRequest):
             ):
                 mode, chunk = unpack_stream(item)
                 async for event in _events_from_chunk(mode, chunk):
+                    if event.startswith("event: approval"):
+                        paused = True
                     yield event
         except PIIDetectionError:
             yield sse("error", BLOCKED)
         except Exception:
             yield sse("error", "The agent failed. Try again.")
-        yield sse("end", {"thread_id": thread_id})
+        yield sse("end", {"thread_id": thread_id, "status": "paused" if paused else "finished"})
 
     return StreamingResponse(events(), media_type="text/event-stream")
 
@@ -159,7 +171,7 @@ async def _events_from_chunk(mode, chunk):
         node = (metadata or {}).get("langgraph_node")
         text = message_text(getattr(token, "content", ""))
         if node == "model" and text and not getattr(token, "tool_calls", None):
-            yield sse("answer", {"text": redact_text(text), "provider": last_provider() or PRIMARY_PROVIDER})
+            yield sse("answer", {"text": redact_text(text), "provider": provider_label(last_provider() or PRIMARY_PROVIDER)})
         for call in getattr(token, "tool_calls", None) or []:
             yield sse(
                 "tool_requested",
@@ -200,7 +212,22 @@ async def incident(correlation_id: str):
 
 @app.get("/github-issues")
 async def github_issues():
-    return {"dry_run": dry_run_enabled(), "issues": list_issues()}
+    issues = list_issues()
+    if dry_run_enabled():
+        previews = [
+            {
+                "service": item["service"],
+                "error_type": item["error_type"],
+                "issue_url": "",
+                "title": item.get("title") or f"{item['service']} {item['error_type']}",
+                "status": "dry_run",
+                "not_sent": True,
+            }
+            for item in dry_run_previews()
+        ]
+        if previews:
+            issues = previews
+    return {"dry_run": dry_run_enabled(), "issues": issues}
 
 
 def _decisions_for(body: ApprovalRequest, actions: list) -> list[dict]:
@@ -243,6 +270,7 @@ async def decide_stream(thread_id: str, body: ApprovalRequest):
     decisions = _decisions_for(body, actions)
 
     async def events():
+        paused = False
         try:
             async for item in app.state.agent.astream(
                 Command(resume={"decisions": decisions}),
@@ -252,9 +280,11 @@ async def decide_stream(thread_id: str, body: ApprovalRequest):
             ):
                 mode, chunk = unpack_stream(item)
                 async for event in _events_from_chunk(mode, chunk):
+                    if event.startswith("event: approval"):
+                        paused = True
                     yield event
         except Exception:
             yield sse("error", "The agent failed. Try again.")
-        yield sse("end", {"thread_id": thread_id})
+        yield sse("end", {"thread_id": thread_id, "status": "paused" if paused else "finished"})
 
     return StreamingResponse(events(), media_type="text/event-stream")

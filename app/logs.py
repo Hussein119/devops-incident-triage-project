@@ -139,3 +139,11 @@ def known_services() -> list[str]:
     if not logs_dir().exists():
         return []
     return sorted(path.stem for path in logs_dir().glob("*.jsonl"))
+
+
+def valid_error_types(service: str) -> list[str]:
+    try:
+        groups = group_errors(service)
+    except FileNotFoundError:
+        return []
+    return [item["error_type"] for item in groups if "error_type" in item]

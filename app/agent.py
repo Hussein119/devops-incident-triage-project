@@ -1,3 +1,5 @@
+from app.settings import config
+
 from deepagents import (
     GeneralPurposeSubagentProfile,
     HarnessProfile,
@@ -12,10 +14,10 @@ from langchain.agents.middleware import (
     TodoListMiddleware,
     ToolCallLimitMiddleware,
 )
+from langchain.agents.middleware.types import AgentMiddleware
 
 from app.logs import EG_MOBILE, EG_NATIONAL_ID
-from app.models import PRIMARY_PROVIDER, ollama_model, primary_model, set_last_provider
-from app.settings import config
+from app.models import PRIMARY_PROVIDER, note_provider, ollama_model, primary_model, set_last_provider
 from app.tools import RUNTIME, TOOLS, search_policies
 
 for provider in ("openrouter", "ollama"):
@@ -95,17 +97,39 @@ if PRIMARY_PROVIDER == "openrouter":
         ModelRetryMiddleware(max_retries=1, on_failure="error"),
     ]
 
+
+class ProviderTracker(AgentMiddleware):
+    """Record which chat model actually answered, including after a fallback."""
+
+    def _note(self, request) -> None:
+        model = getattr(request, "model", None)
+        name = None
+        if model is not None:
+            try:
+                params = model._get_ls_params()
+                name = params.get("ls_provider")
+            except Exception:  # noqa: BLE001
+                name = None
+        note_provider(name)
+
+    def wrap_model_call(self, request, handler):
+        result = handler(request)
+        self._note(request)
+        return result
+
+    async def awrap_model_call(self, request, handler):
+        result = await handler(request)
+        self._note(request)
+        return result
+
+
 runbook_expert = {
     "name": "runbook-expert",
     "description": "Finds the runbook fix for a list of errors and cites the file.",
     "system_prompt": RUNBOOK_PROMPT,
     "tools": [search_policies],
-    "middleware": [*PII_GUARDRAILS, *EXPERT_LIMITS, *RELIABILITY],
+    "middleware": [*PII_GUARDRAILS, *EXPERT_LIMITS, *RELIABILITY, ProviderTracker()],
 }
-
-
-class ProviderNote:
-    """Record which model answered, from the response metadata when present."""
 
 
 def build_agent(checkpointer=None):
@@ -115,7 +139,7 @@ def build_agent(checkpointer=None):
         tools=TOOLS,
         system_prompt=SYSTEM_PROMPT,
         subagents=[runbook_expert],
-        middleware=[*PII_GUARDRAILS, TodoListMiddleware(), *LIMITS, *RELIABILITY],
+        middleware=[*PII_GUARDRAILS, TodoListMiddleware(), *LIMITS, *RELIABILITY, ProviderTracker()],
         interrupt_on=APPROVALS,
         checkpointer=checkpointer,
     )

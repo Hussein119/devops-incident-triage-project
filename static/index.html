@@ -63,6 +63,9 @@
     const triageBtn = document.getElementById("triage");
     let threadId = null;
     let busy = false;
+    let pendingDecisions = [];
+    let waiting = false;
+    const toolLines = {};
 
     function setBusy(value) {
       busy = value;
@@ -83,6 +86,10 @@
 
     function safeLink(url) {
       return typeof url === "string" && url.startsWith("https://github.com/");
+    }
+
+    function showProvider(name) {
+      if (name) providerEl.textContent = "Provider: " + name;
     }
 
     async function refresh() {
@@ -123,9 +130,15 @@
       for (const issue of issues.issues) {
         const line = document.createElement("div");
         const label = document.createElement("span");
-        label.textContent = issue.service + " " + issue.error_type + " ";
+        const title = issue.title || (issue.service + " " + issue.error_type);
+        label.textContent = title + " ";
         line.appendChild(label);
-        if (safeLink(issue.issue_url)) {
+        if (issue.not_sent || issue.status === "dry_run") {
+          const note = document.createElement("span");
+          note.className = "muted";
+          note.textContent = "not sent";
+          line.appendChild(note);
+        } else if (safeLink(issue.issue_url)) {
           const a = document.createElement("a");
           a.href = issue.issue_url;
           a.textContent = issue.issue_url;
@@ -140,6 +153,8 @@
     function showApprovals(payload) {
       const actions = (payload && payload.action_requests) || [];
       approvalsEl.replaceChildren();
+      pendingDecisions = Array.from({length: actions.length}, () => null);
+      waiting = actions.length > 0;
       if (!actions.length) {
         approvalsEl.textContent = "Nothing is waiting.";
         return;
@@ -153,8 +168,8 @@
         approve.textContent = "Approve";
         const reject = document.createElement("button");
         reject.textContent = "Reject";
-        approve.onclick = () => decide(index, "approve", actions.length);
-        reject.onclick = () => decide(index, "reject", actions.length);
+        approve.onclick = () => choose(index, "approve");
+        reject.onclick = () => choose(index, "reject");
         row.append(label, approve, reject);
         approvalsEl.appendChild(row);
       });
@@ -185,29 +200,41 @@
     function handleEvent(name, data) {
       if (name === "thread") {
         threadId = data.thread_id;
-        if (data.provider) providerEl.textContent = "Provider: " + data.provider;
+        showProvider(data.provider);
       } else if (name === "tool_requested") {
-        addLine("requested  " + data.name + "  " + JSON.stringify(data.args || {}));
+        const line = addLine("waiting  " + data.name + "  " + JSON.stringify(data.args || {}));
+        toolLines[data.name] = line;
       } else if (name === "tool_finished") {
-        addLine((data.ok ? "done     " : "failed   ") + data.name);
+        const text = (data.ok ? "done     " : "failed   ") + data.name;
+        if (toolLines[data.name]) {
+          toolLines[data.name].textContent = text;
+        } else {
+          addLine(text);
+        }
       } else if (name === "approval") {
         setStatus("Waiting for approval");
         showApprovals(data);
         addLine("waiting  approval");
       } else if (name === "answer") {
-        if (data.provider) providerEl.textContent = "Provider: " + data.provider;
+        showProvider(data.provider);
         addLine("Agent: " + data.text);
       } else if (name === "error") {
         setStatus("Failed");
         addLine("Error: " + data);
+      } else if (name === "end") {
+        if (data && data.status === "paused") {
+          setStatus("Waiting for approval");
+        }
       }
     }
 
     async function send(message) {
       if (busy) return;
       setBusy(true);
+      waiting = false;
       setStatus("Running");
       activityEl.replaceChildren();
+      Object.keys(toolLines).forEach(key => delete toolLines[key]);
       showApprovals(null);
       try {
         const response = await fetch("/chat/stream", {
@@ -227,25 +254,32 @@
         }
         await refresh();
       } finally {
-        if (statusEl.textContent.indexOf("Waiting") === -1) setBusy(false);
+        if (!waiting) setBusy(false);
       }
     }
 
-    async function decide(index, decision, count) {
-      const decisions = Array.from({length: count}, (_, i) => ({
-        decision: i === index ? decision : "reject",
-      }));
+    function choose(index, decision) {
+      pendingDecisions[index] = {decision};
+      if (pendingDecisions.every(item => item)) {
+        submitDecisions();
+      }
+    }
+
+    async function submitDecisions() {
       setBusy(true);
+      waiting = false;
       setStatus("Running");
       const response = await fetch("/threads/" + threadId + "/approval/stream", {
         method: "POST",
         headers: {"Content-Type": "application/json"},
-        body: JSON.stringify({decisions}),
+        body: JSON.stringify({decisions: pendingDecisions}),
       });
       await readStream(response);
-      showApprovals(null);
-      if (statusEl.textContent.indexOf("Waiting") === -1) setStatus("Idle");
-      setBusy(false);
+      if (!waiting) {
+        showApprovals(null);
+        if (statusEl.textContent.indexOf("Waiting") === -1) setStatus("Idle");
+        setBusy(false);
+      }
       await refresh();
     }
 

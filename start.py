@@ -2,12 +2,13 @@
 
 from __future__ import annotations
 
+from app.settings import ROOT, config
+
 import argparse
 import os
 
 import uvicorn
 
-from app.settings import ROOT, config
 from evals.state import fingerprint, load_state, needs_run, save_state
 
 

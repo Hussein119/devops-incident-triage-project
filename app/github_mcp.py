@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import asyncio
 import json
 import re
 from typing import Any
@@ -14,6 +15,7 @@ from app.settings import config, repo_parts, secrets
 
 ISSUE_URL = re.compile(r"https://github\.com/([^/]+)/([^/]+)/issues/(\d+)")
 _force_dry_run = False
+_DRY_RUN_PREVIEWS: dict[tuple[str, str], dict] = {}
 
 
 def set_force_dry_run(enabled: bool) -> None:
@@ -23,6 +25,10 @@ def set_force_dry_run(enabled: bool) -> None:
 
 def dry_run_enabled() -> bool:
     return _force_dry_run or config.github.dry_run
+
+
+def dry_run_previews() -> list[dict]:
+    return list(_DRY_RUN_PREVIEWS.values())
 
 
 def _client() -> MultiServerMCPClient:
@@ -38,13 +44,14 @@ def _client() -> MultiServerMCPClient:
                     "X-MCP-Tools": "issue_write",
                 },
                 "timeout": config.github.timeout_seconds,
+                "sse_read_timeout": config.github.timeout_seconds,
             }
         }
     )
 
 
 async def list_mcp_tools() -> list[str]:
-    tools = await _client().get_tools()
+    tools = await asyncio.wait_for(_client().get_tools(), timeout=config.github.timeout_seconds)
     return [tool.name for tool in tools]
 
 
@@ -88,6 +95,25 @@ def _extract_issue(payload: Any, owner: str, repo: str) -> tuple[int, str] | Non
     return int(match.group(3)), match.group(0)
 
 
+async def _create_remote_issue(owner: str, repo: str, title: str, body: str) -> Any:
+    async def _call() -> Any:
+        tools = await _client().get_tools()
+        tool = next((item for item in tools if item.name == "issue_write"), None)
+        if tool is None:
+            raise RuntimeError("issue_write is not available")
+        return await tool.ainvoke(
+            {
+                "method": "create",
+                "owner": owner,
+                "repo": repo,
+                "title": title,
+                "body": body,
+            }
+        )
+
+    return await asyncio.wait_for(_call(), timeout=config.github.timeout_seconds)
+
+
 async def open_one(service: str, error_type: str) -> dict:
     existing = get_issue(service, error_type)
     if existing:
@@ -104,31 +130,22 @@ async def open_one(service: str, error_type: str) -> dict:
         return {"service": service, "error_type": error_type, "status": "error", "error": str(exc)}
 
     if dry_run_enabled():
-        return {
+        preview = {
             "service": service,
             "error_type": error_type,
             "status": "dry_run",
             "title": issue["title"],
             "body": issue["body"],
+            "not_sent": True,
         }
+        _DRY_RUN_PREVIEWS[(service, error_type)] = preview
+        return preview
 
     if secrets.github_repo_url is None:
         return {"service": service, "error_type": error_type, "status": "error", "error": "GITHUB_REPO_URL is missing"}
     owner, repo = repo_parts(secrets.github_repo_url)
     try:
-        tools = await _client().get_tools()
-        tool = next((item for item in tools if item.name == "issue_write"), None)
-        if tool is None:
-            return {"service": service, "error_type": error_type, "status": "error", "error": "issue_write is not available"}
-        result = await tool.ainvoke(
-            {
-                "method": "create",
-                "owner": owner,
-                "repo": repo,
-                "title": issue["title"],
-                "body": issue["body"],
-            }
-        )
+        result = await _create_remote_issue(owner, repo, issue["title"], issue["body"])
     except Exception as exc:  # noqa: BLE001 - report the failure, do not retry
         return {"service": service, "error_type": error_type, "status": "error", "error": f"GitHub request failed: {type(exc).__name__}"}
 
