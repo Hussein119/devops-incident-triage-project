@@ -6,10 +6,25 @@ from app.settings import ROOT, config
 
 import argparse
 import os
+import shutil
+import subprocess
 
 import uvicorn
 
 from evals.state import fingerprint, load_state, needs_run, save_state
+
+
+def ensure_client() -> None:
+    index = ROOT / "client" / "dist" / "index.html"
+    if index.exists():
+        return
+    npm = shutil.which("npm")
+    if not npm:
+        print("React client is not built. Install Node and run: cd client && npm install && npm run build")
+        return
+    print("Building the React client...")
+    subprocess.check_call([npm, "install"], cwd=ROOT / "client")
+    subprocess.check_call([npm, "run", "build"], cwd=ROOT / "client")
 
 
 def main() -> None:
@@ -18,6 +33,7 @@ def main() -> None:
     parser.add_argument("--skip-evals", action="store_true", help="Start the server without evals")
     args = parser.parse_args()
     os.chdir(ROOT)
+    ensure_client()
 
     if not args.skip_evals:
         should_run, reason = needs_run(force=args.force)

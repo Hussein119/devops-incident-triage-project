@@ -137,16 +137,16 @@ The first snapshot still produces 4 high-priority issues: payments `ProviderTime
 
 `uv run python start.py` serves the page at [http://127.0.0.1:8000](http://127.0.0.1:8000).
 
-The page in `static/index.html` has:
+The React client in `client/` has:
 
-- live service nameplates for api, payments, and worker
+- live service rails for api, payments, and worker
 - background activity (log ticks, pages, the model call, GitHub, save)
 - a paged log tape that can follow the newest page
 - grouped faults, triage page history, and GitHub issue links
 - a CRUD drawer and table for stored incidents
 - an optional ask box for the agent
 
-The page uses `textContent`, so a log line that contains `<script>` is shown as plain text. The board listens to `/pipeline/stream` and stays current as the worker runs.
+The board renders log text as plain text, so a log line that contains `<script>` is shown as text. It listens to `/pipeline/stream` and stays current as the worker runs. `start.py` builds the client if `client/dist` is missing. For UI work, run `npm run dev` in `client/` while the API is on port 8000.
 
 ### Headless triage
 
@@ -206,7 +206,7 @@ Runbooks:
 | Language | Python 3.12 | Whole backend, tools, evals, tests |
 | Package manager | uv | Install and run |
 | HTTP API | FastAPI + Uvicorn | UI visualisation and incident CRUD |
-| UI | HTML, CSS, vanilla JavaScript | One page served by FastAPI |
+| UI | React, TypeScript, Vite | Responsive client served by FastAPI |
 | Agent runtime | LangChain + LangGraph + deepagents | Optional questions |
 | Primary model | Ollama, `gpt-oss-lite:latest` | One call per error page |
 | Optional model | OpenRouter, `openrouter/free` | Used when `models.primary` is `openrouter` |
@@ -266,9 +266,7 @@ track-3-devops-incident-triage/
 │   └── generate_logs.py     wrapper around logsim
 ├── evals/                   LangSmith dataset, scoring, skip logic
 ├── tests/                   pytest, no live model calls
-├── static/index.html
-├── static/app.css
-├── static/app.js
+├── client/                  React incident board
 └── pyproject.toml
 ```
 

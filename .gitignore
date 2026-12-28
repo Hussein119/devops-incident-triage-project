@@ -8,6 +8,7 @@ checkpoints.db*
 incidents.db*
 .evals_state.json
 .langgraph_api/
+client/node_modules/
 
 !data/
 data/logs/

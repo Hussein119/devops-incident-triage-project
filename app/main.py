@@ -7,7 +7,7 @@ from contextlib import asynccontextmanager
 from uuid import uuid4
 
 from fastapi import FastAPI, HTTPException
-from fastapi.responses import FileResponse, StreamingResponse
+from fastapi.responses import FileResponse, HTMLResponse, StreamingResponse
 from fastapi.staticfiles import StaticFiles
 from langchain.agents.middleware import PIIDetectionError
 from langgraph.checkpoint.sqlite.aio import AsyncSqliteSaver
@@ -359,9 +359,22 @@ async def _events_from_chunk(mode, chunk):
             )
 
 
+CLIENT_DIST = resolve("client/dist")
+
+
 @app.get("/")
 async def home():
-    return FileResponse(resolve("static/index.html"))
+    index = CLIENT_DIST / "index.html"
+    if index.exists():
+        return FileResponse(index)
+    return HTMLResponse(
+        "<!doctype html><html lang='en'><head><meta charset='utf-8'>"
+        "<title>Incident triage</title></head><body>"
+        "<h1>Incident triage</h1>"
+        "<p>Build the React client first: cd client &amp;&amp; npm install &amp;&amp; npm run build</p>"
+        "</body></html>",
+        status_code=503,
+    )
 
 
 @app.get("/incidents")
@@ -482,4 +495,5 @@ async def decide_stream(thread_id: str, body: ApprovalRequest):
     return StreamingResponse(events(), media_type="text/event-stream")
 
 
-app.mount("/static", StaticFiles(directory=str(resolve("static"))), name="static")
+if CLIENT_DIST.exists():
+    app.mount("/", StaticFiles(directory=str(CLIENT_DIST), html=True), name="client")
