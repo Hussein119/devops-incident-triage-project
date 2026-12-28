@@ -17,12 +17,24 @@ export function useAskAgent() {
     setLines((current) => [...current, { id: nextId(), role, text }])
   }
 
+  function appendAnswer(text: string) {
+    if (!text) return
+    setLines((current) => {
+      const last = current[current.length - 1]
+      if (last?.role === "agent") {
+        const next = text.startsWith(last.text) ? text : last.text + text
+        return [...current.slice(0, -1), { ...last, text: next }]
+      }
+      return [...current, { id: nextId(), role: "agent", text }]
+    })
+  }
+
   async function consume(response: Response) {
     await readChatStream(response, {
       onThread: (id) => {
         threadId.current = id
       },
-      onAnswer: (text) => add("agent", text),
+      onAnswer: (text) => appendAnswer(text),
       onTool: (text) => add("tool", text),
       onApproval: (payload) => {
         pending.current = payload.action_requests || []

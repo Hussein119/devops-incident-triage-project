@@ -76,8 +76,11 @@ export function AskPanel({ lines, busy, approvals, onSend, onDecide }: Props) {
           {lines.length === 0 ? (
             <p className="empty">Answers will land here.</p>
           ) : (
-            lines.map((line) => (
-              <p key={line.id} className={`ask-line ${line.role}`}>
+            lines.map((line, index) => (
+              <p
+                key={line.id}
+                className={`ask-line ${line.role}${busy && index === lines.length - 1 && line.role === "agent" ? " is-live" : ""}`}
+              >
                 {line.role === "you" ? "You: " : ""}
                 {line.text}
               </p>

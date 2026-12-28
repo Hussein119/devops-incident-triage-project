@@ -511,9 +511,24 @@ html[data-theme="dark"] .ask-fab-badge { color: #0e1418; }
   margin-top: var(--space-3);
   flex: 1;
 }
-.ask-line { margin: 0 0 var(--space-2); max-width: none; color: var(--ink); }
+.ask-line { margin: 0 0 var(--space-2); max-width: none; color: var(--ink); white-space: pre-wrap; }
 .ask-line.tool { color: var(--mute); }
 .ask-line.error { color: var(--fault); }
+.ask-line.is-live::after {
+  content: "";
+  display: inline-block;
+  width: 0.55ch;
+  height: 1em;
+  margin-left: 1px;
+  background: var(--accent);
+  vertical-align: text-bottom;
+}
+@media (prefers-reduced-motion: no-preference) {
+  .ask-line.is-live::after { animation: caret 1s steps(1) infinite; }
+}
+@keyframes caret {
+  50% { opacity: 0; }
+}
 .approval, .approval-item { display: flex; gap: var(--space-2); flex-wrap: wrap; align-items: center; }
 .approval { margin-top: var(--space-3); }
 

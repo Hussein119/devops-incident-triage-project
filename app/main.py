@@ -118,8 +118,30 @@ async def reject_if_busy(thread_id: str) -> None:
         raise HTTPException(status_code=409, detail="This thread is waiting for approval")
 
 
+STREAM_LOOKBACK = 160
+
+
 def sse(event: str, data) -> str:
     return f"event: {event}\ndata: {json.dumps(data, ensure_ascii=False)}\n\n"
+
+
+class AnswerBuffer:
+    """Hold a short tail so PII that spans tokens is redacted before it is shown."""
+
+    def __init__(self) -> None:
+        self.raw = ""
+        self.sent = ""
+
+    def push(self, delta: str, final: bool = False) -> str:
+        self.raw += delta
+        redacted = redact_text(self.raw)
+        visible = redacted if final else (redacted[:-STREAM_LOOKBACK] if len(redacted) > STREAM_LOOKBACK else "")
+        piece = visible[len(self.sent) :] if visible.startswith(self.sent) else visible
+        self.sent = visible
+        if final:
+            self.raw = ""
+            self.sent = ""
+        return piece
 
 
 def unpack_stream(item):
@@ -309,6 +331,7 @@ async def chat_stream(req: ChatRequest):
 
     async def events():
         paused = False
+        answers = AnswerBuffer()
         yield sse("thread", {"thread_id": thread_id, "provider": provider_label(PRIMARY_PROVIDER)})
         inputs = {"messages": [{"role": "user", "content": req.message}]}
         try:
@@ -319,7 +342,7 @@ async def chat_stream(req: ChatRequest):
                 subgraphs=True,
             ):
                 mode, chunk = unpack_stream(item)
-                async for event in _events_from_chunk(mode, chunk):
+                async for event in _events_from_chunk(mode, chunk, answers):
                     if event.startswith("event: approval"):
                         paused = True
                     yield event
@@ -327,26 +350,46 @@ async def chat_stream(req: ChatRequest):
             yield sse("error", BLOCKED)
         except Exception:
             yield sse("error", "The agent failed. Try again.")
+        leftover = answers.push("", final=True)
+        if leftover:
+            yield sse("answer", {"text": leftover, "provider": provider_label(last_provider() or PRIMARY_PROVIDER)})
         yield sse("end", {"thread_id": thread_id, "status": "paused" if paused else "finished"})
 
-    return StreamingResponse(events(), media_type="text/event-stream")
+    return StreamingResponse(
+        events(),
+        media_type="text/event-stream",
+        headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"},
+    )
 
 
-async def _events_from_chunk(mode, chunk):
+async def _events_from_chunk(mode, chunk, answers: AnswerBuffer):
     if mode == "messages":
         token, metadata = chunk
         node = (metadata or {}).get("langgraph_node")
         text = message_text(getattr(token, "content", ""))
-        if node == "model" and text and not getattr(token, "tool_calls", None):
-            yield sse("answer", {"text": redact_text(text), "provider": provider_label(last_provider() or PRIMARY_PROVIDER)})
-        for call in getattr(token, "tool_calls", None) or []:
+        tool_calls = getattr(token, "tool_calls", None) or []
+        if node == "model" and text and not tool_calls:
+            piece = answers.push(text)
+            if piece:
+                yield sse("answer", {"text": piece, "provider": provider_label(last_provider() or PRIMARY_PROVIDER)})
+        if tool_calls:
+            leftover = answers.push("", final=True)
+            if leftover:
+                yield sse("answer", {"text": leftover, "provider": provider_label(last_provider() or PRIMARY_PROVIDER)})
+        for call in tool_calls:
             yield sse(
                 "tool_requested",
                 {"name": call.get("name"), "args": redact(call.get("args") or {})},
             )
     elif isinstance(chunk, dict) and "__interrupt__" in chunk:
+        leftover = answers.push("", final=True)
+        if leftover:
+            yield sse("answer", {"text": leftover, "provider": provider_label(last_provider() or PRIMARY_PROVIDER)})
         yield sse("approval", chunk["__interrupt__"][0].value)
     elif isinstance(chunk, dict) and "tools" in chunk:
+        leftover = answers.push("", final=True)
+        if leftover:
+            yield sse("answer", {"text": leftover, "provider": provider_label(last_provider() or PRIMARY_PROVIDER)})
         for msg in chunk["tools"].get("messages", []):
             content = redact_text(message_text(getattr(msg, "content", "")))
             yield sse(
@@ -476,6 +519,7 @@ async def decide_stream(thread_id: str, body: ApprovalRequest):
 
     async def events():
         paused = False
+        answers = AnswerBuffer()
         try:
             async for item in app.state.agent.astream(
                 Command(resume={"decisions": decisions}),
@@ -484,15 +528,22 @@ async def decide_stream(thread_id: str, body: ApprovalRequest):
                 subgraphs=True,
             ):
                 mode, chunk = unpack_stream(item)
-                async for event in _events_from_chunk(mode, chunk):
+                async for event in _events_from_chunk(mode, chunk, answers):
                     if event.startswith("event: approval"):
                         paused = True
                     yield event
         except Exception:
             yield sse("error", "The agent failed. Try again.")
+        leftover = answers.push("", final=True)
+        if leftover:
+            yield sse("answer", {"text": leftover, "provider": provider_label(last_provider() or PRIMARY_PROVIDER)})
         yield sse("end", {"thread_id": thread_id, "status": "paused" if paused else "finished"})
 
-    return StreamingResponse(events(), media_type="text/event-stream")
+    return StreamingResponse(
+        events(),
+        media_type="text/event-stream",
+        headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"},
+    )
 
 
 if CLIENT_DIST.exists():
