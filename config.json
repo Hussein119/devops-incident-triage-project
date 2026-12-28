@@ -1,6 +1,6 @@
 {
   "models": {
-    "primary": "openrouter",
+    "primary": "ollama",
     "openrouter": {"model": "openrouter/free", "timeout_seconds": 60, "max_tokens": 4096},
     "ollama": {"model": "gpt-oss-lite:latest", "timeout_seconds": 180, "port": 11434},
     "embedding": "ollama:nomic-embed-text",

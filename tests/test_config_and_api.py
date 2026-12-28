@@ -44,9 +44,8 @@ def test_ui_routes_and_crud(tmp_path: Path):
         page = client.get("/")
         assert page.status_code == 200
         assert "Incident triage" in page.text
-        assert "Background activity" in page.text
-        assert client.get("/static/app.css").status_code == 200
-        assert client.get("/static/app.js").status_code == 200
+        assert 'id="root"' in page.text
+        assert "/assets/" in page.text
         overview = client.get("/overview")
         assert overview.status_code == 200
         assert "services" in overview.json()

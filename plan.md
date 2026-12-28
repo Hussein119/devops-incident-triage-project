@@ -48,7 +48,7 @@ Rules:
 
 ## 4. UI
 
-The page shows pipeline events, paged logs, GitHub links, and a CRUD table. It does not drive triage.
+The React client shows pipeline events, paged logs, GitHub links, and a CRUD table. It stays current from the live stream. It does not drive triage.
 
 ## 5. Done when
 
