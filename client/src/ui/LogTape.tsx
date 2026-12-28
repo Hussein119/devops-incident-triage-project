@@ -1,5 +1,7 @@
 import { useEffect, useRef } from "react"
 import type { LogsPayload } from "../types"
+import { Button } from "./Button"
+import { Select } from "./Select"
 
 type Props = {
   logs: LogsPayload | null
@@ -42,23 +44,23 @@ export function LogTape({
         <p>Pick a service to filter the shared log. Follow stays on the newest page as lines arrive.</p>
       </div>
       <div className="toolbar">
-        <select aria-label="Service logs" value={service} onChange={(event) => onService(event.target.value)}>
+        <Select aria-label="Service logs" value={service} onChange={(event) => onService(event.target.value)}>
           <option value="api">api</option>
           <option value="payments">payments</option>
           <option value="worker">worker</option>
-        </select>
-        <select aria-label="Log level" value={level} onChange={(event) => onLevel(event.target.value)}>
+        </Select>
+        <Select aria-label="Log level" value={level} onChange={(event) => onLevel(event.target.value)}>
           <option value="">All levels</option>
           <option value="ERROR">Errors</option>
           <option value="WARN">Warnings</option>
           <option value="INFO">Info</option>
-        </select>
-        <button type="button" onClick={onPrev} disabled={page <= 1}>
+        </Select>
+        <Button onClick={onPrev} disabled={page <= 1}>
           Previous page
-        </button>
-        <button type="button" onClick={onNext} disabled={page >= pages}>
+        </Button>
+        <Button onClick={onNext} disabled={page >= pages}>
           Next page
-        </button>
+        </Button>
         <label className="check">
           <input type="checkbox" checked={followLatest} onChange={(event) => onFollow(event.target.checked)} />
           Follow latest

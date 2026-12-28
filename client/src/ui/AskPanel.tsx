@@ -1,5 +1,7 @@
 import { useEffect, useRef, useState, type FormEvent } from "react"
 import type { ApprovalAction, ChatLine } from "../types"
+import { Button } from "./Button"
+import { Input } from "./Input"
 
 type Props = {
   lines: ChatLine[]
@@ -30,16 +32,16 @@ export function AskPanel({ lines, busy, approvals, onSend, onDecide }: Props) {
       <h2>Ask the agent</h2>
       <p>Optional. The background worker already triages new pages. Use this when you want a written answer.</p>
       <form onSubmit={(event) => void submit(event)}>
-        <input
+        <Input
           value={message}
           maxLength={4000}
           placeholder="Why is payments failing?"
           aria-label="Question for the agent"
           onChange={(event) => setMessage(event.target.value)}
         />
-        <button type="submit" className="primary" disabled={busy}>
+        <Button type="submit" variant="primary" disabled={busy}>
           {busy ? "Waiting" : "Ask"}
-        </button>
+        </Button>
       </form>
       <div className="ask-log" ref={logRef} aria-live="polite">
         {lines.length === 0 ? (
@@ -58,12 +60,10 @@ export function AskPanel({ lines, busy, approvals, onSend, onDecide }: Props) {
           {approvals.map((action, index) => (
             <div key={`${action.name}-${index}`} className="approval-item">
               <span>{action.name || "This action"} needs approval</span>
-              <button type="button" className="primary" onClick={() => void onDecide(index, "approve")}>
+              <Button variant="primary" onClick={() => void onDecide(index, "approve")}>
                 Approve
-              </button>
-              <button type="button" onClick={() => void onDecide(index, "reject")}>
-                Reject
-              </button>
+              </Button>
+              <Button onClick={() => void onDecide(index, "reject")}>Reject</Button>
             </div>
           ))}
         </div>

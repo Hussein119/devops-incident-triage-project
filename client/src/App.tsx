@@ -9,6 +9,7 @@ import { IncidentDrawer } from "./ui/IncidentDrawer"
 import { IncidentLedger } from "./ui/IncidentLedger"
 import { LogTape } from "./ui/LogTape"
 import { ServiceRails } from "./ui/ServiceRails"
+import { Toast } from "./ui/Toast"
 import { WatchPanels } from "./ui/WatchPanels"
 
 export default function App() {
@@ -131,7 +132,7 @@ export default function App() {
         onAskDelete={setConfirmDelete}
         onConfirmDelete={handleDelete}
       />
-      {board.toast ? <div className="toast">{board.toast}</div> : null}
+      <Toast message={board.toast} />
     </div>
   )
 }

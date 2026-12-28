@@ -1,5 +1,7 @@
 import { useEffect, useRef } from "react"
 import type { FaultGroup, GithubIssue, Overview, PipelineEvent, TriagePage } from "../types"
+import { Card } from "./Card"
+import { Sidebar } from "./Sidebar"
 
 function safeLink(url: string | undefined) {
   return typeof url === "string" && url.startsWith("https://github.com/")
@@ -23,10 +25,8 @@ export function WatchPanels({
   }, [events.length])
 
   return (
-    <div className="side-stack">
-      <section className="panel">
-        <h2>Background activity</h2>
-        <p>Log ticks, page reads, the model call, GitHub, then the database write.</p>
+    <Sidebar label="Watch panels">
+      <Card title="Background activity" description="Log ticks, page reads, the model call, GitHub, then the database write.">
         <div className="feed" ref={feedRef} aria-live="polite">
           {events.length === 0 ? (
             <p className="empty">Background work will show here.</p>
@@ -39,11 +39,9 @@ export function WatchPanels({
             ))
           )}
         </div>
-      </section>
+      </Card>
 
-      <section className="panel">
-        <h2>Open faults</h2>
-        <p>Grouped from the shared backend log. Select one to filter the saved rows.</p>
+      <Card title="Open faults" description="Grouped from the shared backend log. Select one to filter the saved rows.">
         {faults.length === 0 ? (
           <p className="empty">No grouped faults in the current logs.</p>
         ) : (
@@ -61,10 +59,9 @@ export function WatchPanels({
             </button>
           ))
         )}
-      </section>
+      </Card>
 
-      <section className="panel">
-        <h2>Triage pages</h2>
+      <Card title="Triage pages">
         {pages.length === 0 ? (
           <p className="empty">No pages triaged yet.</p>
         ) : (
@@ -74,10 +71,9 @@ export function WatchPanels({
             </div>
           ))
         )}
-      </section>
+      </Card>
 
-      <section className="panel">
-        <h2>GitHub issues</h2>
+      <Card title="GitHub issues">
         {issues.length === 0 ? (
           <p className="empty">{overview?.dry_run ? "Dry-run is on. No issues sent yet." : "None yet."}</p>
         ) : (
@@ -94,7 +90,7 @@ export function WatchPanels({
             </div>
           ))
         )}
-      </section>
-    </div>
+      </Card>
+    </Sidebar>
   )
 }

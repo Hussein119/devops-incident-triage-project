@@ -1,4 +1,8 @@
 import type { Incident, IncidentFilters, Overview } from "../types"
+import { Button } from "./Button"
+import { Input } from "./Input"
+import { Select } from "./Select"
+import { Table } from "./Table"
 
 type Props = {
   overview: Overview | null
@@ -43,7 +47,7 @@ export function IncidentLedger({
         </span>
       </div>
       <div className="toolbar">
-        <select
+        <Select
           aria-label="Filter priority"
           value={filters.priority}
           onChange={(event) => onFilters({ priority: event.target.value })}
@@ -52,8 +56,8 @@ export function IncidentLedger({
           <option value="high">high</option>
           <option value="mid">mid</option>
           <option value="low">low</option>
-        </select>
-        <select
+        </Select>
+        <Select
           aria-label="Filter service"
           value={filters.service}
           onChange={(event) => onFilters({ service: event.target.value })}
@@ -62,83 +66,79 @@ export function IncidentLedger({
           <option value="api">api</option>
           <option value="payments">payments</option>
           <option value="worker">worker</option>
-        </select>
-        <input
+        </Select>
+        <Input
           type="search"
           value={filters.query}
           placeholder="Search error or correlation ID"
           aria-label="Search incidents"
           onChange={(event) => onFilters({ query: event.target.value })}
         />
-        <button type="button" onClick={() => onOffset(Math.max(0, offset - limit))} disabled={offset <= 0}>
+        <Button onClick={() => onOffset(Math.max(0, offset - limit))} disabled={offset <= 0}>
           Previous
-        </button>
-        <button type="button" onClick={() => onOffset(offset + limit)} disabled={offset + limit >= total}>
+        </Button>
+        <Button onClick={() => onOffset(offset + limit)} disabled={offset + limit >= total}>
           Next
-        </button>
-        <button type="button" className="primary" onClick={onCreate}>
+        </Button>
+        <Button variant="primary" onClick={onCreate}>
           Add incident
-        </button>
+        </Button>
       </div>
 
-      <div className="table-wrap">
-        <table>
-          <thead>
-            <tr>
-              <th>Priority</th>
-              <th>Service</th>
-              <th>Error</th>
-              <th>Correlation ID</th>
-              <th>Solution</th>
-              <th></th>
+      <Table>
+        <thead>
+          <tr>
+            <th>Priority</th>
+            <th>Service</th>
+            <th>Error</th>
+            <th>Correlation ID</th>
+            <th>Solution</th>
+            <th></th>
+          </tr>
+        </thead>
+        <tbody>
+          {rows.length === 0 ? (
+            <tr className="empty-row">
+              <td colSpan={6}>No incidents match this view. Add one, or wait for the worker to save a page.</td>
             </tr>
-          </thead>
-          <tbody>
-            {rows.length === 0 ? (
-              <tr className="empty-row">
-                <td colSpan={6}>No incidents match this view. Add one, or wait for the worker to save a page.</td>
+          ) : (
+            rows.map((row) => (
+              <tr
+                key={row.id}
+                className={row.id === selectedId ? "active" : ""}
+                onClick={() => onOpen(row)}
+              >
+                <td className={`priority ${row.priority}`}>{row.priority}</td>
+                <td>{row.service}</td>
+                <td>{row.error_type}</td>
+                <td className="mono">{row.correlation_id}</td>
+                <td>{row.solution}</td>
+                <td>
+                  <div className="row-actions">
+                    <Button
+                      onClick={(event) => {
+                        event.stopPropagation()
+                        onOpen(row)
+                      }}
+                    >
+                      Edit
+                    </Button>
+                    <Button
+                      variant="danger"
+                      onClick={(event) => {
+                        event.stopPropagation()
+                        onDelete(row)
+                      }}
+                    >
+                      Delete
+                    </Button>
+                  </div>
+                </td>
               </tr>
-            ) : (
-              rows.map((row) => (
-                <tr
-                  key={row.id}
-                  className={row.id === selectedId ? "active" : ""}
-                  onClick={() => onOpen(row)}
-                >
-                  <td className={`priority ${row.priority}`}>{row.priority}</td>
-                  <td>{row.service}</td>
-                  <td>{row.error_type}</td>
-                  <td className="mono">{row.correlation_id}</td>
-                  <td>{row.solution}</td>
-                  <td>
-                    <div className="row-actions">
-                      <button
-                        type="button"
-                        onClick={(event) => {
-                          event.stopPropagation()
-                          onOpen(row)
-                        }}
-                      >
-                        Edit
-                      </button>
-                      <button
-                        type="button"
-                        className="danger"
-                        onClick={(event) => {
-                          event.stopPropagation()
-                          onDelete(row)
-                        }}
-                      >
-                        Delete
-                      </button>
-                    </div>
-                  </td>
-                </tr>
-              ))
-            )}
-          </tbody>
-        </table>
-      </div>
+            ))
+          )}
+        </tbody>
+      </Table>
 
       <div className="incident-cards">
         {rows.length === 0 ? (
@@ -154,12 +154,10 @@ export function IncidentLedger({
                 <span>{row.solution}</span>
               </button>
               <div className="row-actions">
-                <button type="button" onClick={() => onOpen(row)}>
-                  Edit
-                </button>
-                <button type="button" className="danger" onClick={() => onDelete(row)}>
+                <Button onClick={() => onOpen(row)}>Edit</Button>
+                <Button variant="danger" onClick={() => onDelete(row)}>
                   Delete
-                </button>
+                </Button>
               </div>
             </article>
           ))
