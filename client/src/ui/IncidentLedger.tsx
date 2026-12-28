@@ -40,7 +40,6 @@ export function IncidentLedger({
       <div className="ledger-head">
         <div>
           <h2>Saved incidents</h2>
-          <p>Filter, open a row, or add a manual incident. Changes stay on this board after save.</p>
         </div>
         <span className="muted">
           {counts?.high || 0} high, {counts?.mid || 0} mid, {counts?.low || 0} low, {counts?.total || 0} stored

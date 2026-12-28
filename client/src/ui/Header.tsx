@@ -17,7 +17,6 @@ export function Header({ overview, workerLabel, boardState }: Props) {
   return (
     <Navbar
       title="Incident triage"
-      description="Watch api, payments, and worker from one board. The worker pages the shared log, saves findings, and this screen stays current as new lines arrive."
       actions={<ThemeToggle />}
       status={
         <div className={`status-chip ${failed ? "is-bad" : running ? "is-busy" : "is-ok"}`}>
@@ -25,9 +24,18 @@ export function Header({ overview, workerLabel, boardState }: Props) {
             <span className="pulse" aria-hidden="true" />
             {statusWord}: {workerLabel}
           </strong>
-          <span>{overview ? overview.provider : "Connecting"}</span>
-          <span>{overview?.dry_run ? "GitHub dry-run is on" : "GitHub issues will be sent"}</span>
-          <span>{tick ? `Last log tick ${tick}` : "Waiting for the first log tick"}</span>
+          {failed || running ? (
+            <>
+              <span>{overview ? overview.provider : "Connecting"}</span>
+              <span>{overview?.dry_run ? "GitHub dry-run is on" : "GitHub issues will be sent"}</span>
+              <span>{tick ? `Last log tick ${tick}` : "Waiting for the first log tick"}</span>
+            </>
+          ) : (
+            <span>
+              {overview?.dry_run ? "GitHub dry-run is on" : "GitHub issues will be sent"}
+              {tick ? `, last tick ${tick}` : ""}
+            </span>
+          )}
         </div>
       }
     />

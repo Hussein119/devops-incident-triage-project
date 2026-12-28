@@ -1,4 +1,4 @@
-import type { InputHTMLAttributes, TextareaHTMLAttributes } from "react"
+import { forwardRef, type InputHTMLAttributes, type Ref, type TextareaHTMLAttributes } from "react"
 
 type Common = {
   label?: string
@@ -10,7 +10,10 @@ type Common = {
 type InputProps = Common & InputHTMLAttributes<HTMLInputElement> & { multiline?: false }
 type AreaProps = Common & TextareaHTMLAttributes<HTMLTextAreaElement> & { multiline: true }
 
-export function Input(props: InputProps | AreaProps) {
+export const Input = forwardRef<HTMLInputElement | HTMLTextAreaElement, InputProps | AreaProps>(function Input(
+  props,
+  ref,
+) {
   const { label, hint, error, wide, id, className = "", multiline, ...rest } = props
   const fieldId = id || rest.name
   const describedBy = [hint ? `${fieldId}-hint` : "", error ? `${fieldId}-error` : ""].filter(Boolean).join(" ") || undefined
@@ -19,6 +22,7 @@ export function Input(props: InputProps | AreaProps) {
   const control = multiline ? (
     <textarea
       id={fieldId}
+      ref={ref as Ref<HTMLTextAreaElement>}
       className={controlClass}
       aria-invalid={error ? true : undefined}
       aria-describedby={describedBy}
@@ -27,6 +31,7 @@ export function Input(props: InputProps | AreaProps) {
   ) : (
     <input
       id={fieldId}
+      ref={ref as Ref<HTMLInputElement>}
       className={controlClass}
       aria-invalid={error ? true : undefined}
       aria-describedby={describedBy}
@@ -52,4 +57,4 @@ export function Input(props: InputProps | AreaProps) {
       ) : null}
     </label>
   )
-}
+})

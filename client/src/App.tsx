@@ -4,6 +4,7 @@ import { useAskAgent } from "./chat/useAskAgent"
 import { useLiveBoard } from "./live/useLiveBoard"
 import type { Incident, IncidentWrite } from "./types"
 import { AskPanel } from "./ui/AskPanel"
+import { FaultsPanel } from "./ui/FaultsPanel"
 import { Header } from "./ui/Header"
 import { IncidentDrawer } from "./ui/IncidentDrawer"
 import { IncidentLedger } from "./ui/IncidentLedger"
@@ -73,7 +74,27 @@ export default function App() {
         selected={board.logService}
         onSelect={board.chooseService}
       />
-      <div className="work">
+      <div className="primary-band">
+        <FaultsPanel overview={board.overview} onFault={board.chooseFault} />
+        <IncidentLedger
+          overview={board.overview}
+          rows={board.incidents}
+          total={board.incidentTotal}
+          limit={board.incidentLimit}
+          offset={board.offset}
+          filters={board.filters}
+          selectedId={editing?.id ?? null}
+          onFilters={board.updateFilters}
+          onOffset={board.setOffset}
+          onOpen={openIncident}
+          onCreate={openCreate}
+          onDelete={(row) => {
+            setDrawerOpen(false)
+            setConfirmDelete(row)
+          }}
+        />
+      </div>
+      <div className="secondary-band">
         <LogTape
           logs={board.logs}
           logsError={board.logsError}
@@ -95,25 +116,8 @@ export default function App() {
             board.setLogPage((board.logs?.page || 1) + 1)
           }}
         />
-        <WatchPanels overview={board.overview} onFault={board.chooseFault} />
+        <WatchPanels overview={board.overview} />
       </div>
-      <IncidentLedger
-        overview={board.overview}
-        rows={board.incidents}
-        total={board.incidentTotal}
-        limit={board.incidentLimit}
-        offset={board.offset}
-        filters={board.filters}
-        selectedId={editing?.id ?? null}
-        onFilters={board.updateFilters}
-        onOffset={board.setOffset}
-        onOpen={openIncident}
-        onCreate={openCreate}
-        onDelete={(row) => {
-          setDrawerOpen(false)
-          setConfirmDelete(row)
-        }}
-      />
       <AskPanel
         lines={ask.lines}
         busy={ask.busy}

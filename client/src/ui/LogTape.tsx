@@ -41,7 +41,6 @@ export function LogTape({
     <section className="panel log-panel">
       <div className="panel-head">
         <h2>Live logs</h2>
-        <p>Pick a service to filter the shared log. Follow stays on the newest page as lines arrive.</p>
       </div>
       <div className="toolbar">
         <Select aria-label="Service logs" value={service} onChange={(event) => onService(event.target.value)}>
