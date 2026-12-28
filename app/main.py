@@ -1,30 +1,67 @@
 from app.settings import config, resolve
 
+import asyncio
 import json
+import os
 from contextlib import asynccontextmanager
 from uuid import uuid4
 
 from fastapi import FastAPI, HTTPException
 from fastapi.responses import FileResponse, StreamingResponse
+from fastapi.staticfiles import StaticFiles
 from langchain.agents.middleware import PIIDetectionError
 from langgraph.checkpoint.sqlite.aio import AsyncSqliteSaver
 from langgraph.types import Command
 
 from app.agent import build_agent
-from app.db import get_incident, list_incidents, list_issues
+from app.db import (
+    count_incidents,
+    create_incident,
+    delete_incident,
+    get_incident,
+    get_incident_by_id,
+    list_events,
+    list_incidents,
+    list_issues,
+    list_pages,
+    update_incident,
+)
 from app.github_mcp import dry_run_enabled, dry_run_previews
-from app.logs import contains_national_id, redact, redact_text
+from app.logs import contains_national_id, group_errors, known_services, paginate_events, redact, redact_text
 from app.models import PRIMARY_PROVIDER, last_provider, provider_label
-from app.schemas import ApprovalRequest, ChatRequest, ChatResponse
+from app.pipeline import pipeline_status
+from app.schemas import ApprovalRequest, ChatRequest, ChatResponse, IncidentWrite
+from app.simulator import triage_loop, watch_log_loop
 
 BLOCKED = "Please don't send national ID numbers in chat."
 
 
+def _background_enabled() -> bool:
+    if os.getenv("PYTEST_CURRENT_TEST"):
+        return False
+    if os.getenv("TRIAGE_BACKGROUND", "1") == "0":
+        return False
+    return bool(config.pipeline.background)
+
+
 @asynccontextmanager
 async def lifespan(app: FastAPI):
+    stop = asyncio.Event()
+    tasks: list[asyncio.Task] = []
     async with AsyncSqliteSaver.from_conn_string(str(resolve(config.paths.checkpoints_db))) as saver:
         app.state.agent = build_agent(checkpointer=saver)
+        app.state.stop = stop
+        if _background_enabled():
+            tasks = [
+                asyncio.create_task(watch_log_loop(stop)),
+                asyncio.create_task(triage_loop(stop)),
+            ]
         yield
+        stop.set()
+        for task in tasks:
+            task.cancel()
+        if tasks:
+            await asyncio.gather(*tasks, return_exceptions=True)
 
 
 app = FastAPI(title="Incident triage", lifespan=lifespan)
@@ -102,7 +139,137 @@ async def health():
         "status": "ok",
         "provider": provider_label(PRIMARY_PROVIDER),
         "dry_run": dry_run_enabled(),
+        "pipeline": pipeline_status(),
+        "log_interval_seconds": config.pipeline.log_interval_seconds,
     }
+
+
+@app.get("/pipeline")
+async def pipeline():
+    return _pipeline_payload()
+
+
+def _service_snapshot() -> list[dict]:
+    from app.tools import RUNTIME
+
+    rows = []
+    for name, info in RUNTIME.items():
+        public = {key: value for key, value in info.items() if key != "logs"}
+        rows.append({"name": name, **public})
+    return rows
+
+
+def _error_groups(service: str | None = None) -> list[dict]:
+    names = [service] if service else (known_services() or ["api", "payments", "worker"])
+    groups: list[dict] = []
+    for name in names:
+        try:
+            groups.extend(item for item in group_errors(name) if item.get("error_type"))
+        except FileNotFoundError:
+            continue
+    return groups
+
+
+def _issues_payload() -> dict:
+    issues = list_issues()
+    if dry_run_enabled():
+        previews = [
+            {
+                "service": item["service"],
+                "error_type": item["error_type"],
+                "issue_url": "",
+                "title": item.get("title") or f"{item['service']} {item['error_type']}",
+                "status": "dry_run",
+                "not_sent": True,
+            }
+            for item in dry_run_previews()
+        ]
+        if previews:
+            issues = previews
+    return {"dry_run": dry_run_enabled(), "issues": issues}
+
+
+def _pipeline_payload() -> dict:
+    return {
+        "status": pipeline_status(),
+        "events": list_events(),
+        "pages": list_pages(),
+        "interval_seconds": config.pipeline.log_interval_seconds,
+        "page_size": config.pipeline.page_size,
+    }
+
+
+@app.get("/services")
+async def services():
+    return {"services": _service_snapshot()}
+
+
+@app.get("/errors")
+async def errors(service: str | None = None):
+    if service and service not in known_services() and service not in {"api", "payments", "worker"}:
+        raise HTTPException(status_code=404, detail="Unknown service")
+    return {"groups": _error_groups(service)}
+
+
+@app.get("/overview")
+async def overview():
+    issues = _issues_payload()
+    return {
+        "provider": provider_label(PRIMARY_PROVIDER),
+        "dry_run": dry_run_enabled(),
+        "pipeline": _pipeline_payload(),
+        "services": _service_snapshot(),
+        "errors": _error_groups(),
+        "issues": issues["issues"],
+        "incidents": {
+            "total": count_incidents(),
+            "high": count_incidents("high"),
+            "mid": count_incidents("mid"),
+            "low": count_incidents("low"),
+        },
+        "log_interval_seconds": config.pipeline.log_interval_seconds,
+    }
+
+
+@app.get("/pipeline/stream")
+async def pipeline_stream():
+    async def events():
+        last = ""
+        while True:
+            payload = json.dumps(await overview(), ensure_ascii=False)
+            if payload != last:
+                yield f"data: {payload}\n\n"
+                last = payload
+            await asyncio.sleep(1)
+
+    return StreamingResponse(events(), media_type="text/event-stream")
+
+
+@app.get("/logs")
+async def logs_preview(service: str = "api", page: int = 1, page_size: int | None = None):
+    if service not in known_services() and service not in {"api", "payments", "worker"}:
+        raise HTTPException(status_code=404, detail="Unknown service")
+    size = page_size or config.pipeline.page_size
+    try:
+        if page == -1:
+            first = paginate_events(service, page=1, page_size=size)
+            page = first["pages"]
+        payload = paginate_events(service, page=page, page_size=size)
+    except FileNotFoundError:
+        return {"service": service, "page": 1 if page < 1 else page, "events": [], "total": 0, "pages": 1}
+    payload["events"] = [
+        {
+            "ts": event.get("ts"),
+            "level": event.get("level"),
+            "correlation_id": event.get("correlation_id"),
+            "error_type": event.get("error_type"),
+            "message": event.get("message"),
+            "raw": event.get("raw"),
+            "stack": event.get("stack"),
+        }
+        for event in payload["events"]
+    ]
+    return payload
 
 
 @app.post("/chat", response_model=ChatResponse)
@@ -198,8 +365,28 @@ async def home():
 
 
 @app.get("/incidents")
-async def incidents(priority: str | None = None, service: str | None = None):
-    return list_incidents(priority, service)
+async def incidents(
+    priority: str | None = None,
+    service: str | None = None,
+    q: str | None = None,
+    limit: int = 20,
+    offset: int = 0,
+):
+    rows = list_incidents(priority, service, limit=limit, offset=offset, query_text=q)
+    return {
+        "items": rows,
+        "total": count_incidents(priority, service, query_text=q),
+        "limit": limit,
+        "offset": offset,
+    }
+
+
+@app.get("/incidents/id/{incident_id}")
+async def incident_by_id(incident_id: int):
+    row = get_incident_by_id(incident_id)
+    if row is None:
+        raise HTTPException(status_code=404, detail="No incident with that id")
+    return row
 
 
 @app.get("/incidents/{correlation_id}")
@@ -210,24 +397,29 @@ async def incident(correlation_id: str):
     return row
 
 
+@app.post("/incidents")
+async def create_incident_route(body: IncidentWrite):
+    return create_incident(body.model_dump())
+
+
+@app.put("/incidents/id/{incident_id}")
+async def update_incident_route(incident_id: int, body: IncidentWrite):
+    row = update_incident(incident_id, body.model_dump(exclude_unset=True))
+    if row is None:
+        raise HTTPException(status_code=404, detail="No incident with that id")
+    return row
+
+
+@app.delete("/incidents/id/{incident_id}")
+async def delete_incident_route(incident_id: int):
+    if not delete_incident(incident_id):
+        raise HTTPException(status_code=404, detail="No incident with that id")
+    return {"deleted": True, "id": incident_id}
+
+
 @app.get("/github-issues")
 async def github_issues():
-    issues = list_issues()
-    if dry_run_enabled():
-        previews = [
-            {
-                "service": item["service"],
-                "error_type": item["error_type"],
-                "issue_url": "",
-                "title": item.get("title") or f"{item['service']} {item['error_type']}",
-                "status": "dry_run",
-                "not_sent": True,
-            }
-            for item in dry_run_previews()
-        ]
-        if previews:
-            issues = previews
-    return {"dry_run": dry_run_enabled(), "issues": issues}
+    return _issues_payload()
 
 
 def _decisions_for(body: ApprovalRequest, actions: list) -> list[dict]:
@@ -288,3 +480,6 @@ async def decide_stream(thread_id: str, body: ApprovalRequest):
         yield sse("end", {"thread_id": thread_id, "status": "paused" if paused else "finished"})
 
     return StreamingResponse(events(), media_type="text/event-stream")
+
+
+app.mount("/static", StaticFiles(directory=str(resolve("static"))), name="static")

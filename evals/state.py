@@ -22,6 +22,9 @@ RELATED = [
     "app/models.py",
     "app/settings.py",
     "app/knowledge.py",
+    "app/pipeline.py",
+    "app/simulator.py",
+    "start_logs.py",
     "data/services.json",
     "uv.lock",
 ]
@@ -31,6 +34,7 @@ def related_files() -> list[Path]:
     files = [ROOT / name for name in RELATED]
     files.extend(sorted((ROOT / "data" / "policies").glob("*")))
     files.extend(sorted((ROOT / "scripts").glob("*")))
+    files.extend(sorted((ROOT / "logsim").glob("*")))
     files.extend(sorted((ROOT / "evals").glob("*.py")))
     return [path for path in files if path.is_file()]
 

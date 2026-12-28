@@ -1,4 +1,4 @@
-from typing import Literal
+from typing import Any, Literal
 
 from pydantic import BaseModel, Field, model_validator
 
@@ -31,3 +31,19 @@ class ApprovalRequest(BaseModel):
         if not self.decisions and not self.decision:
             raise ValueError("Send decision or decisions")
         return self
+
+
+class IncidentWrite(BaseModel):
+    correlation_id: str | None = None
+    service: str = "api"
+    kind: Literal["exception", "business"] = "business"
+    error_type: str = "Manual"
+    message: str = ""
+    request_json: Any = None
+    response_json: Any = None
+    solution: str = ""
+    priority: Literal["high", "mid", "low"] = "low"
+    runbook: str | None = None
+    llm_response: str | None = None
+    github_url: str | None = None
+    occurred_at: str | None = None

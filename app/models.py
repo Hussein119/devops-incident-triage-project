@@ -1,4 +1,4 @@
-"""OpenRouter first, Ollama as the backup. Embeddings always use Ollama."""
+"""Chat model selection. Ollama is the default; OpenRouter is optional. Embeddings always use Ollama."""
 
 from __future__ import annotations
 
@@ -119,7 +119,8 @@ ollama_model = init_chat_model(
 )
 
 openrouter_model = None
-if secrets.openrouter_api_key is not None:
+use_openrouter = config.models.primary == "openrouter" and secrets.openrouter_api_key is not None
+if use_openrouter:
     # langchain-openrouter reads timeout in milliseconds.
     openrouter_model = init_chat_model(
         config.models.openrouter.model,
@@ -132,7 +133,10 @@ if secrets.openrouter_api_key is not None:
     PRIMARY_PROVIDER = "openrouter"
     set_last_provider("openrouter")
 else:
-    log.warning("OPENROUTER_API_KEY is missing. Starting on Ollama.")
+    if config.models.primary == "openrouter":
+        log.warning("OPENROUTER_API_KEY is missing. Starting on Ollama.")
+    else:
+        log.info("Starting on Ollama (%s).", config.models.ollama.model)
     primary_model = ollama_model
     PRIMARY_PROVIDER = "ollama"
     set_last_provider("ollama")

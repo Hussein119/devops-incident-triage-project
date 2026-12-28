@@ -2,296 +2,154 @@
 <html lang="en">
 <head>
   <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Incident triage</title>
-  <style>
-    body { font-family: sans-serif; margin: 1.5rem; max-width: 960px; }
-    header, form, section { margin-bottom: 1rem; }
-    .row { display: flex; gap: 0.5rem; align-items: center; }
-    input { flex: 1; padding: 0.4rem; }
-    button { padding: 0.4rem 0.7rem; }
-    table { border-collapse: collapse; width: 100%; }
-    td, th { border-bottom: 1px solid #ccc; text-align: left; padding: 0.3rem; vertical-align: top; }
-    .muted { color: #555; }
-    pre { white-space: pre-wrap; margin: 0.3rem 0; }
-  </style>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@600&family=Source+Sans+3:wght@400;700&family=Spline+Sans+Mono:wght@400;500&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="/static/app.css">
 </head>
-<body>
-  <header class="row">
-    <strong>Incident triage</strong>
-    <span id="status">Status: Idle</span>
-    <span id="provider" class="muted"></span>
-  </header>
+<body data-state="idle">
+  <div class="board">
+    <header class="mast">
+      <div>
+        <h1>Incident triage</h1>
+        <p class="lede">Start the log simulator first. This board then reads the shared backend log for api, payments, and worker: page the file, one model call, GitHub, then the saved rows.</p>
+      </div>
+      <div class="watch">
+        <strong id="status">Watching</strong>
+        <span id="provider">Provider loading</span>
+        <span id="dry-run"></span>
+        <span id="tick">Waiting for the first log tick</span>
+      </div>
+    </header>
 
-  <form id="ask" class="row">
-    <button type="button" id="triage">Run triage</button>
-    <input id="message" placeholder="Ask the agent..." autocomplete="off">
-    <button type="submit">Send</button>
-  </form>
+    <section class="plates" id="plates" aria-label="Service nameplates"></section>
 
-  <section>
-    <h2>Needs your approval</h2>
-    <div id="approvals" class="muted">Nothing is waiting.</div>
-  </section>
+    <div class="work">
+      <section class="panel">
+        <h2>Live logs</h2>
+        <p class="hint">Pick a nameplate to filter the shared log. Follow stays on the newest page as the standalone simulator appends lines.</p>
+        <div class="toolbar">
+          <select id="log-service" aria-label="Service logs">
+            <option value="api">api</option>
+            <option value="payments">payments</option>
+            <option value="worker">worker</option>
+          </select>
+          <select id="log-level" aria-label="Log level">
+            <option value="">All levels</option>
+            <option value="ERROR">Errors</option>
+            <option value="WARN">Warnings</option>
+            <option value="INFO">Info</option>
+          </select>
+          <button type="button" id="log-prev">Previous page</button>
+          <button type="button" id="log-next">Next page</button>
+          <label><input type="checkbox" id="log-follow" checked> Follow latest</label>
+          <span id="log-page" class="muted"></span>
+        </div>
+        <div id="log-view" class="tape" aria-live="polite"></div>
+      </section>
 
-  <section>
-    <h2>Activity</h2>
-    <div id="activity"></div>
-  </section>
+      <div class="side-stack">
+        <section class="panel">
+          <h2>Background activity</h2>
+          <p class="hint">Log ticks, page reads, the model call, GitHub, then the database write.</p>
+          <div id="activity" class="feed" aria-live="polite"></div>
+        </section>
+        <section class="panel">
+          <h2>Open faults</h2>
+          <p class="hint">Grouped from the shared backend log. Select one to filter the saved rows.</p>
+          <div id="faults"></div>
+        </section>
+        <section class="panel">
+          <h2>Triage pages</h2>
+          <div id="pages"></div>
+        </section>
+        <section class="panel">
+          <h2>GitHub issues</h2>
+          <div id="issues"></div>
+        </section>
+      </div>
+    </div>
 
-  <section>
-    <h2>GitHub issues</h2>
-    <div id="issues" class="muted">None yet.</div>
-  </section>
+    <section class="ledger">
+      <div class="ledger-head">
+        <h2>Saved incidents</h2>
+        <span id="incident-count"></span>
+      </div>
+      <p class="hint">Filter, open a row, or add a manual incident. Changes stay on this board after save.</p>
+      <div class="toolbar">
+        <select id="filter-priority" aria-label="Filter priority">
+          <option value="">All priorities</option>
+          <option value="high">high</option>
+          <option value="mid">mid</option>
+          <option value="low">low</option>
+        </select>
+        <select id="filter-service" aria-label="Filter service">
+          <option value="">All services</option>
+          <option value="api">api</option>
+          <option value="payments">payments</option>
+          <option value="worker">worker</option>
+        </select>
+        <input id="filter-text" type="search" placeholder="Search error or correlation ID" aria-label="Search incidents">
+        <button type="button" id="page-prev">Previous</button>
+        <button type="button" id="page-next">Next</button>
+        <button type="button" class="primary" id="new-incident">Add incident</button>
+      </div>
+      <table>
+        <thead>
+          <tr>
+            <th>Priority</th>
+            <th>Service</th>
+            <th>Error</th>
+            <th>Correlation ID</th>
+            <th>Solution</th>
+            <th></th>
+          </tr>
+        </thead>
+        <tbody id="incidents"></tbody>
+      </table>
+    </section>
 
-  <section>
-    <h2>Incidents</h2>
-    <table>
-      <thead><tr><th>Priority</th><th>Service</th><th>Error</th><th>Correlation ID</th><th>Solution</th></tr></thead>
-      <tbody id="incidents"></tbody>
-    </table>
-  </section>
+    <section class="ask">
+      <h2>Ask the agent</h2>
+      <p class="hint">Optional. The background worker already triages new pages. Use this when you want a written answer.</p>
+      <form id="ask">
+        <input id="ask-message" maxlength="4000" placeholder="Why is payments failing?" aria-label="Question for the agent">
+        <button type="submit" class="primary">Ask</button>
+      </form>
+      <div id="ask-log" class="ask-log" aria-live="polite"></div>
+      <div id="approvals" class="approval" hidden></div>
+    </section>
+  </div>
 
-  <script>
-    const statusEl = document.getElementById("status");
-    const providerEl = document.getElementById("provider");
-    const activityEl = document.getElementById("activity");
-    const approvalsEl = document.getElementById("approvals");
-    const issuesEl = document.getElementById("issues");
-    const incidentsEl = document.getElementById("incidents");
-    const messageEl = document.getElementById("message");
-    const sendBtn = document.querySelector("#ask button[type=submit]");
-    const triageBtn = document.getElementById("triage");
-    let threadId = null;
-    let busy = false;
-    let pendingDecisions = [];
-    let waiting = false;
-    const toolLines = {};
-
-    function setBusy(value) {
-      busy = value;
-      sendBtn.disabled = value;
-      triageBtn.disabled = value;
-    }
-
-    function setStatus(text) {
-      statusEl.textContent = "Status: " + text;
-    }
-
-    function addLine(text) {
-      const line = document.createElement("div");
-      line.textContent = text;
-      activityEl.appendChild(line);
-      return line;
-    }
-
-    function safeLink(url) {
-      return typeof url === "string" && url.startsWith("https://github.com/");
-    }
-
-    function showProvider(name) {
-      if (name) providerEl.textContent = "Provider: " + name;
-    }
-
-    async function refresh() {
-      const [incidents, issues] = await Promise.all([
-        fetch("/incidents").then(r => r.json()),
-        fetch("/github-issues").then(r => r.json()),
-      ]);
-      incidentsEl.replaceChildren();
-      for (const row of incidents) {
-        const tr = document.createElement("tr");
-        for (const value of [row.priority, row.service, row.error_type, row.correlation_id, row.solution]) {
-          const td = document.createElement("td");
-          td.textContent = value || "";
-          tr.appendChild(td);
-        }
-        tr.addEventListener("click", () => {
-          const open = tr.nextSibling && tr.nextSibling.dataset && tr.nextSibling.dataset.detail;
-          if (open) {
-            tr.nextSibling.remove();
-            return;
-          }
-          const detail = document.createElement("tr");
-          detail.dataset.detail = "1";
-          const td = document.createElement("td");
-          td.colSpan = 5;
-          const pre = document.createElement("pre");
-          pre.textContent = "Request: " + row.request_json + "\nResponse: " + row.response_json;
-          td.appendChild(pre);
-          detail.appendChild(td);
-          tr.after(detail);
-        });
-        incidentsEl.appendChild(tr);
-      }
-      issuesEl.replaceChildren();
-      if (!issues.issues.length) {
-        issuesEl.textContent = issues.dry_run ? "Dry-run is on. No issues sent yet." : "None yet.";
-      }
-      for (const issue of issues.issues) {
-        const line = document.createElement("div");
-        const label = document.createElement("span");
-        const title = issue.title || (issue.service + " " + issue.error_type);
-        label.textContent = title + " ";
-        line.appendChild(label);
-        if (issue.not_sent || issue.status === "dry_run") {
-          const note = document.createElement("span");
-          note.className = "muted";
-          note.textContent = "not sent";
-          line.appendChild(note);
-        } else if (safeLink(issue.issue_url)) {
-          const a = document.createElement("a");
-          a.href = issue.issue_url;
-          a.textContent = issue.issue_url;
-          a.target = "_blank";
-          a.rel = "noopener";
-          line.appendChild(a);
-        }
-        issuesEl.appendChild(line);
-      }
-    }
-
-    function showApprovals(payload) {
-      const actions = (payload && payload.action_requests) || [];
-      approvalsEl.replaceChildren();
-      pendingDecisions = Array.from({length: actions.length}, () => null);
-      waiting = actions.length > 0;
-      if (!actions.length) {
-        approvalsEl.textContent = "Nothing is waiting.";
-        return;
-      }
-      actions.forEach((action, index) => {
-        const row = document.createElement("div");
-        row.className = "row";
-        const label = document.createElement("span");
-        label.textContent = action.name + " " + JSON.stringify(action.args || {});
-        const approve = document.createElement("button");
-        approve.textContent = "Approve";
-        const reject = document.createElement("button");
-        reject.textContent = "Reject";
-        approve.onclick = () => choose(index, "approve");
-        reject.onclick = () => choose(index, "reject");
-        row.append(label, approve, reject);
-        approvalsEl.appendChild(row);
-      });
-    }
-
-    async function readStream(response) {
-      const reader = response.body.getReader();
-      const decoder = new TextDecoder();
-      let buffer = "";
-      let eventName = "message";
-      while (true) {
-        const {value, done} = await reader.read();
-        if (done) break;
-        buffer += decoder.decode(value, {stream: true});
-        const parts = buffer.split("\n");
-        buffer = parts.pop();
-        for (const line of parts) {
-          if (line.startsWith("event:")) eventName = line.slice(6).trim();
-          else if (line.startsWith("data:")) {
-            const data = JSON.parse(line.slice(5).trim());
-            handleEvent(eventName, data);
-            eventName = "message";
-          }
-        }
-      }
-    }
-
-    function handleEvent(name, data) {
-      if (name === "thread") {
-        threadId = data.thread_id;
-        showProvider(data.provider);
-      } else if (name === "tool_requested") {
-        const line = addLine("waiting  " + data.name + "  " + JSON.stringify(data.args || {}));
-        toolLines[data.name] = line;
-      } else if (name === "tool_finished") {
-        const text = (data.ok ? "done     " : "failed   ") + data.name;
-        if (toolLines[data.name]) {
-          toolLines[data.name].textContent = text;
-        } else {
-          addLine(text);
-        }
-      } else if (name === "approval") {
-        setStatus("Waiting for approval");
-        showApprovals(data);
-        addLine("waiting  approval");
-      } else if (name === "answer") {
-        showProvider(data.provider);
-        addLine("Agent: " + data.text);
-      } else if (name === "error") {
-        setStatus("Failed");
-        addLine("Error: " + data);
-      } else if (name === "end") {
-        if (data && data.status === "paused") {
-          setStatus("Waiting for approval");
-        }
-      }
-    }
-
-    async function send(message) {
-      if (busy) return;
-      setBusy(true);
-      waiting = false;
-      setStatus("Running");
-      activityEl.replaceChildren();
-      Object.keys(toolLines).forEach(key => delete toolLines[key]);
-      showApprovals(null);
-      try {
-        const response = await fetch("/chat/stream", {
-          method: "POST",
-          headers: {"Content-Type": "application/json"},
-          body: JSON.stringify({message, thread_id: threadId}),
-        });
-        if (!response.ok) {
-          const err = await response.json();
-          setStatus("Failed");
-          addLine("Error: " + (err.detail || response.status));
-          return;
-        }
-        await readStream(response);
-        if (statusEl.textContent.indexOf("Waiting") === -1 && statusEl.textContent.indexOf("Failed") === -1) {
-          setStatus("Idle");
-        }
-        await refresh();
-      } finally {
-        if (!waiting) setBusy(false);
-      }
-    }
-
-    function choose(index, decision) {
-      pendingDecisions[index] = {decision};
-      if (pendingDecisions.every(item => item)) {
-        submitDecisions();
-      }
-    }
-
-    async function submitDecisions() {
-      setBusy(true);
-      waiting = false;
-      setStatus("Running");
-      const response = await fetch("/threads/" + threadId + "/approval/stream", {
-        method: "POST",
-        headers: {"Content-Type": "application/json"},
-        body: JSON.stringify({decisions: pendingDecisions}),
-      });
-      await readStream(response);
-      if (!waiting) {
-        showApprovals(null);
-        if (statusEl.textContent.indexOf("Waiting") === -1) setStatus("Idle");
-        setBusy(false);
-      }
-      await refresh();
-    }
-
-    document.getElementById("ask").addEventListener("submit", (event) => {
-      event.preventDefault();
-      const message = messageEl.value.trim();
-      if (message) send(message);
-    });
-    triageBtn.addEventListener("click", () => {
-      send("Triage api, payments and worker. Save every error and open GitHub issues for the high errors.");
-    });
-    refresh();
-  </script>
+  <div class="scrim" id="scrim" hidden></div>
+  <aside class="drawer" id="drawer" hidden aria-hidden="true" aria-labelledby="drawer-title">
+    <h2 id="drawer-title">Incident</h2>
+    <form id="incident-form" class="form-grid">
+      <input type="hidden" id="form-id">
+      <label class="wide">Correlation ID<input id="form-corr"></label>
+      <label>Service
+        <select id="form-service"><option>api</option><option>payments</option><option>worker</option></select>
+      </label>
+      <label>Kind
+        <select id="form-kind"><option>business</option><option>exception</option></select>
+      </label>
+      <label>Priority
+        <select id="form-priority"><option>low</option><option>mid</option><option>high</option></select>
+      </label>
+      <label>Error type<input id="form-error"></label>
+      <label class="wide">Runbook<input id="form-runbook"></label>
+      <label class="wide">GitHub URL<input id="form-github"></label>
+      <label class="wide">Message<textarea id="form-message"></textarea></label>
+      <label class="wide">Solution<textarea id="form-solution"></textarea></label>
+      <div class="wide row-actions">
+        <button type="submit" class="primary" id="form-save">Create incident</button>
+        <button type="button" id="form-close">Close</button>
+      </div>
+    </form>
+  </aside>
+  <div class="toast" id="toast" hidden></div>
+  <script src="/static/app.js"></script>
 </body>
 </html>

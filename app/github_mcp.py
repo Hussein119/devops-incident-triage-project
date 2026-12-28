@@ -10,7 +10,7 @@ from typing import Any
 from langchain_mcp_adapters.client import MultiServerMCPClient
 
 from app.db import get_issue, incidents_for, save_issue
-from app.logs import redact_text
+from app.logs import classify, events_for, redact, redact_text
 from app.settings import config, repo_parts, secrets
 
 ISSUE_URL = re.compile(r"https://github\.com/([^/]+)/([^/]+)/issues/(\d+)")
@@ -55,34 +55,67 @@ async def list_mcp_tools() -> list[str]:
     return [tool.name for tool in tools]
 
 
-def build_issue(service: str, error_type: str) -> dict:
-    rows = incidents_for(service, error_type)
-    if not rows:
-        raise ValueError(f"{service} {error_type} is not saved yet. Save the incidents first.")
+def _issue_from_rows(service: str, error_type: str, rows: list[dict], finding: dict | None = None) -> dict:
     first = rows[0]
-    title = f"[{first['priority']}] {service}: {error_type} ({len(rows)} errors)"
-    ids = ", ".join(row["correlation_id"] for row in rows)
+    finding = finding or {}
+    priority = finding.get("priority") or first.get("priority") or "high"
+    solution = finding.get("solution") or first.get("solution") or ""
+    runbook = finding.get("runbook") or first.get("runbook") or "none"
+    kind = first.get("kind") or classify(first) or "exception"
+    occurred = [row.get("occurred_at") or row.get("ts") or "" for row in rows]
+    ids = ", ".join(str(row.get("correlation_id") or "") for row in rows)
+    request = first.get("request_json")
+    if request is None:
+        request = json.dumps(redact(first.get("request") or {}), ensure_ascii=False)
+    response = first.get("response_json")
+    if response is None:
+        response = json.dumps(redact(first.get("response") or {}), ensure_ascii=False)
+    title = f"[{priority}] {service}: {error_type} ({len(rows)} errors)"
     body = "\n".join(
         [
-            f"Kind: {first['kind']}",
-            f"First seen: {min(row['occurred_at'] for row in rows)}",
-            f"Last seen: {max(row['occurred_at'] for row in rows)}",
+            f"Kind: {kind}",
+            f"First seen: {min(occurred) if occurred else ''}",
+            f"Last seen: {max(occurred) if occurred else ''}",
             f"Correlation IDs: {ids}",
-            f"Suggested solution: {first['solution']}",
-            f"Runbook: {first['runbook'] or 'none'}",
+            f"Suggested solution: {solution}",
+            f"Runbook: {runbook}",
             "",
             "Redacted request:",
             "```json",
-            first["request_json"],
+            request if isinstance(request, str) else json.dumps(request, ensure_ascii=False),
             "```",
             "",
             "Redacted response:",
             "```json",
-            first["response_json"],
+            response if isinstance(response, str) else json.dumps(response, ensure_ascii=False),
             "```",
         ]
     )
-    return {"title": redact_text(title), "body": redact_text(body), "priority": first["priority"]}
+    return {"title": redact_text(title), "body": redact_text(body), "priority": priority}
+
+
+def build_issue(service: str, error_type: str, finding: dict | None = None) -> dict:
+    rows = incidents_for(service, error_type)
+    if rows:
+        return _issue_from_rows(service, error_type, rows, finding)
+    events = events_for(service, error_type)
+    if not events:
+        raise ValueError(f"No log events for {service} {error_type}.")
+    prepared = []
+    for event in events:
+        prepared.append(
+            {
+                **event,
+                "kind": classify(event) or "exception",
+                "occurred_at": event.get("ts"),
+                "request_json": json.dumps(redact(event.get("request") or {}), ensure_ascii=False),
+                "response_json": json.dumps(redact(event.get("response") or {}), ensure_ascii=False),
+                "solution": (finding or {}).get("solution") or "",
+                "priority": (finding or {}).get("priority") or "high",
+                "runbook": (finding or {}).get("runbook"),
+            }
+        )
+    return _issue_from_rows(service, error_type, prepared, finding)
 
 
 def _extract_issue(payload: Any, owner: str, repo: str) -> tuple[int, str] | None:
@@ -114,7 +147,7 @@ async def _create_remote_issue(owner: str, repo: str, title: str, body: str) -> 
     return await asyncio.wait_for(_call(), timeout=config.github.timeout_seconds)
 
 
-async def open_one(service: str, error_type: str) -> dict:
+async def open_one(service: str, error_type: str, finding: dict | None = None) -> dict:
     existing = get_issue(service, error_type)
     if existing:
         return {
@@ -125,8 +158,8 @@ async def open_one(service: str, error_type: str) -> dict:
             "issue_number": existing["issue_number"],
         }
     try:
-        issue = build_issue(service, error_type)
-    except ValueError as exc:
+        issue = build_issue(service, error_type, finding)
+    except (ValueError, FileNotFoundError) as exc:
         return {"service": service, "error_type": error_type, "status": "error", "error": str(exc)}
 
     if dry_run_enabled():
@@ -178,5 +211,5 @@ async def open_issues(errors: list[dict]) -> list[dict]:
         if key in seen:
             continue
         seen.add(key)
-        results.append(await open_one(service, error_type))
+        results.append(await open_one(service, error_type, item))
     return results

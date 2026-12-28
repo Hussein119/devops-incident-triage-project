@@ -8,33 +8,20 @@ import asyncio
 import hashlib
 import json
 import tempfile
-import uuid
 from pathlib import Path
 
-from langchain_core.callbacks import BaseCallbackHandler
-from langgraph.checkpoint.memory import InMemorySaver
 from langsmith import Client
 from openevals.llm import create_llm_as_judge
 from openevals.prompts import CORRECTNESS_PROMPT
 
-from app.agent import build_agent
-from app.db import list_incidents, set_db_path
+from app.db import list_incidents, list_pages, set_db_path
 from app.github_mcp import set_force_dry_run
 from app.models import PRIMARY_PROVIDER, last_provider, primary_model
+from app.pipeline import triage_available
 from evals.dataset import EXAMPLES
 from scripts.generate_logs import generate
 
 STATE_PATH = ROOT / ".evals_state.json"
-
-
-class ToolCollector(BaseCallbackHandler):
-    def __init__(self) -> None:
-        self.tools: list[str] = []
-
-    def on_tool_start(self, serialized, input_str, **kwargs):
-        name = (serialized or {}).get("name")
-        if name:
-            self.tools.append(name)
 
 
 def dataset_name() -> str:
@@ -66,7 +53,7 @@ def expected_priority(service: str, kind: str, error_type: str, count: int) -> s
 
 
 def pii_values() -> list[str]:
-    spec = json.loads((ROOT / "scripts" / "log_templates.json").read_text(encoding="utf-8"))
+    spec = json.loads((ROOT / "logsim" / "templates.json").read_text(encoding="utf-8"))
     values = []
     for person in spec["people"]:
         values.extend([person["email"], person["phone"], person["national_id"], person["card_number"], person["name"]])
@@ -79,21 +66,18 @@ async def run_case(question: str) -> dict:
     set_force_dry_run(True)
     with tempfile.TemporaryDirectory() as tmp:
         set_db_path(Path(tmp) / "incidents.db")
-        collector = ToolCollector()
-        agent = build_agent(checkpointer=InMemorySaver())
-        result = await agent.ainvoke(
-            {"messages": [("user", question)]},
-            {"configurable": {"thread_id": str(uuid.uuid4())}, "callbacks": [collector]},
-        )
-        paused = "__interrupt__" in result
-        answer = "Waiting for approval" if paused else str(result["messages"][-1].content)
+        result = await triage_available()
         rows = list_incidents()
+        pages = list_pages()
         set_db_path(None)
+    llm_pages = [page for page in pages if page.get("llm_called")]
+    one_call = all(page.get("llm_called") in {0, 1} for page in pages) and result["llm_calls"] == len(llm_pages)
     return {
-        "answer": answer,
-        "tools": collector.tools,
-        "status": "pending_approval" if paused else "done",
+        "answer": question + f" pages={len(result['pages'])} llm_calls={result['llm_calls']}",
+        "tools": ["pipeline"] if one_call else [],
+        "status": "done",
         "rows": rows,
+        "pages": pages,
         "provider": last_provider() or PRIMARY_PROVIDER,
     }
 

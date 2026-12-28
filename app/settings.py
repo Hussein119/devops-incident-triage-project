@@ -6,7 +6,7 @@ import json
 import os
 import re
 from pathlib import Path
-from typing import Any
+from typing import Any, Literal
 
 from dotenv import load_dotenv
 from pydantic import BaseModel, ConfigDict, Field, SecretStr, ValidationError
@@ -33,6 +33,7 @@ class OllamaConfig(StrictModel):
 
 
 class ModelsConfig(StrictModel):
+    primary: Literal["ollama", "openrouter"] = "ollama"
     openrouter: OpenRouterConfig
     ollama: OllamaConfig
     embedding: str
@@ -48,6 +49,7 @@ class LimitsConfig(StrictModel):
     main: CallLimits
     runbook_expert: CallLimits
     max_log_lines: int = Field(gt=0)
+    page_size: int = Field(gt=0, default=20)
 
 
 class PriorityConfig(StrictModel):
@@ -80,6 +82,13 @@ class ServerConfig(StrictModel):
     port: int = Field(gt=0)
 
 
+class PipelineConfig(StrictModel):
+    log_interval_seconds: int = Field(gt=0, default=30)
+    triage_interval_seconds: int = Field(gt=0, default=30)
+    page_size: int = Field(gt=0, default=20)
+    background: bool = True
+
+
 class AppConfig(StrictModel):
     models: ModelsConfig
     limits: LimitsConfig
@@ -88,6 +97,7 @@ class AppConfig(StrictModel):
     github: GithubConfig
     langsmith: LangSmithConfig
     server: ServerConfig
+    pipeline: PipelineConfig = PipelineConfig()
 
 
 class Secrets(StrictModel):
